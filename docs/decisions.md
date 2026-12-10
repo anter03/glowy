@@ -1,0 +1,54 @@
+# Glowy — Architectural Decisions
+
+This document records the key architectural, security, and product decisions for Glowy so any future session can resume cleanly.
+
+## ADR-001: Target Platform & Stack
+- **Decision**: Build Glowy with **Tauri v2 (Rust)** and a minimal HTML/CSS/JS frontend.
+- **Initial target**: Windows 11, per-user installation without administrator privileges.
+- **Portability**: Isolate OS-specific code (Windows console prompt, named pipe ACLs, window flags, global hotkeys, monitor work area) inside dedicated `platform/` modules so macOS and Linux can be added later without changing core logic or UI.
+- **Privacy & defaults**: No telemetry; auto-start disabled by default; no taskbar injection (standard borderless always-on-top window).
+
+## ADR-002: Agent-Neutral Core + Adapter Pattern
+- **Decision**: Separate the codebase into a Cargo workspace:
+  - `crates/protocol`: agent-neutral types (`ApprovalRequest`, `ApprovalDecision`, `MascotState`, `SessionGrantKey`, `FallbackMode`).
+  - `crates/adapter-antigravity`: all Antigravity-specific hook schemas, tool names (`run_command`), camelCase `stdin` parsing, and strict protojson `stdout` serialization.
+  - `crates/hook`: `glowy-hook` binary invoked by agent hooks (e.g. `glowy-hook --agent antigravity`).
+- **Rationale**: Inspired by `louis-cfm/coucou`. Adding another AI agent later only requires writing a new adapter crate without touching the UI or gatekeeper logic.
+- **Queueing**: Requests from multiple agents or sessions are queued FIFO; the UI card always displays the source agent and session.
+
+## ADR-003: Security & Fail-Safe Against Antigravity Fail-Open
+- **Context**: Official Antigravity documentation states that user/workspace `hooks.json` hooks **fail open** on non-zero exit codes, crashes, missing binaries, invalid JSON, or hook timeouts (default 30s).
+- **Decision**:
+  1. `glowy-hook` **must never** return `allow` on any error path.
+  2. Every error path (invalid JSON, empty `stdin`, missing fields, unreachable Glowy app, internal timeout, I/O error, or Rust panic via `catch_unwind`) exits with **code `0`** and writes a valid strict JSON decision to `stdout`: `{"decision":"force_ask","reason":"..."}` by default (configurable to `"deny"` via `--fallback deny`).
+  3. The hook configures a larger timeout in `hooks.json` (e.g. `120s`) and enforces a strictly shorter internal timeout (`110s`) so `glowy-hook` always emits its safe fallback decision before Antigravity kills it.
+  4. Commands and working directories are always displayed in full as plain text without hidden truncation (control/ANSI escape bytes are neutralized in terminal display to prevent prompt spoofing).
+  5. **"Approve for session" (`Alt+S`)** is scoped strictly to the exact tuple `(agent, session_id, exact_command, exact_working_dir)`.
+
+## ADR-004: Local IPC Transport (Milestone 2+)
+- **Decision**: Use a local Windows **Named Pipe** (`\\.\pipe\glowy-<user-SID>`) with a DACL restricted to the current user SID, exchanging newline-delimited JSON (NDJSON). No network ports (`127.0.0.1`) are opened.
+- **Future platforms**: Unix domain sockets (`glowy.sock`, `0600` permissions) on macOS/Linux behind the same transport trait.
+
+## ADR-005: Milestone 1 Terminal Confirmation Strategy
+- **Context**: Antigravity runs `PreToolUse` hooks via `cmd /c` with `stdin` and `stdout` piped for JSON. The hook cannot read user input from `stdin` or write prompts to `stdout`, and Antigravity IDE may spawn the hook without an attached console.
+- **Decision**: In Milestone 1, `glowy-hook` reads/writes directly to `CONIN$` / `CONOUT$` on Windows, calling `AllocConsole` as a fallback if no console is attached (and freeing it before exit). A `--prompt-mode none` flag is provided for automated error-case testing. This console prompt is temporary and will be replaced by the Named Pipe client in Milestone 2.
+
+## ADR-006: Mascot States & Hook Event Mapping
+- **States**: `idle` (light blue), `thinking` (warm yellow), `working` (amber), `request` (coral), `done` (green).
+- **Hook mapping (Antigravity)**:
+  - `idle`: startup, `SessionStart`, or shortly after `Stop` (`fullyIdle: true`), plus an inactivity watchdog if `Stop` never arrives.
+  - `thinking`: `PreInvocation` and `PostToolUse` (note: cannot reliably distinguish model reasoning from final text streaming).
+  - `request`: `PreToolUse` when approval is required.
+  - `working`: after approval in `PreToolUse` until `PostToolUse` (note: backgrounded commands fire `PostToolUse` immediately; `Stop.fullyIdle == false` indicates background work, but no per-task completion hook exists).
+  - `done`: `Stop` with normal completion (`NO_TOOL_CALL` and `fullyIdle: true`).
+- **Graphics**: Mascot is an isolated component receiving only the state name. Colored circle in Milestones 3–4; animated WebM/WebP clips in Milestone 5 (using the flame-ghost visual identity).
+
+## ADR-007: Scope Boundaries (Deferred Features)
+- Explicitly deferred from the initial milestones: live command log streaming, Stop/kill button, Windows Mica/Acrylic backdrop, sound effects.
+- Note: Antigravity's lifecycle hooks do not expose live stdout streams or child PIDs, so live logs and process termination are not achievable via hooks alone.
+
+## ADR-008: Minimal Vanilla Frontend for Tauri v2
+- **Decision**: Use plain HTML + CSS + JavaScript in `apps/glowy/ui/` loaded directly by Tauri v2 (`frontendDist`), with zero JS frameworks, zero bundlers, and no `node_modules`.
+- **Security**: Render all command strings, working directories, agent names, and session IDs strictly via `textContent` (never `innerHTML`) so malicious commands cannot inject HTML/JS into the WebView.
+- **Dev workflow**: Run and build with `cargo run -p glowy` without requiring a global `cargo-tauri` install until Milestone 6 (packaging/release).
+
