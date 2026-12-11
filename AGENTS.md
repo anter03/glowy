@@ -1,0 +1,19 @@
+---
+description: Project guardrails, security invariants, and milestone workflow for Glowy.
+---
+
+# Glowy — Workspace Rules
+
+## Collaboration & Documentation
+- Communicate with the user in **Italian**; write all code, comments, docs, and README in **English**.
+- Work strictly milestone by milestone: stop at the end of each milestone, explain how to test it, and wait for explicit user approval before moving to the next one.
+- Before major architectural choices, present at most 2–3 options with pros, cons, and a recommendation.
+- Never install global packages or change system/global settings (including `~/.gemini/config/hooks.json`) without asking first.
+- Keep `docs/decisions.md` and `docs/progress.md` up to date so any new session can resume cleanly.
+
+## Architecture & Security Invariants
+- **Fail-safe hooks**: Antigravity user/workspace `hooks.json` hooks **fail open** on non-zero exit codes, crashes, invalid JSON, or timeouts. `PreToolUse` in `glowy-hook` must **always** exit `0` and emit valid strict protojson (`force_ask` or `deny`, never `allow`) on any error, panic, unreachable app, or internal timeout. Keep internal timeout strictly shorter than the `hooks.json` timeout.
+- **Plain-text command display**: Always display the full command and working directory without hidden truncation; render untrusted text in the UI exclusively via `textContent` (never `innerHTML`).
+- **Strict session grants**: "Approve for session" (`Alt+S`) must match only the exact tuple `(agent, session_id, exact_command, exact_working_dir)`.
+- **Separation of concerns**: Keep Antigravity specifics inside `crates/adapter-antigravity`, OS-specific APIs inside `platform/` modules, and mascot rendering isolated in `apps/glowy/ui/mascot-component.js`.
+- Keep `.agents/hooks.json` set to `"enabled": false` during normal repo development so hooks do not interrupt build/dev commands.
