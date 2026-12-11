@@ -37,6 +37,7 @@ struct PendingItem {
 pub enum EnqueueOutcome {
     AutoApprovedBySession,
     Queued {
+        #[allow(dead_code)]
         queue_id: u64,
         receiver: Receiver<ApprovalDecision>,
     },
@@ -99,6 +100,13 @@ impl ApprovalQueue {
 
         let _ = item.responder.send(decision);
         true
+    }
+
+    pub fn resolve_front(&mut self, action: UserAction) -> bool {
+        let Some(front_id) = self.pending.front().map(|item| item.queue_id) else {
+            return false;
+        };
+        self.resolve(front_id, action)
     }
 
     pub fn snapshot(&self) -> QueueSnapshot {

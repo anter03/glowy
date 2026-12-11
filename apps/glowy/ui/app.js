@@ -17,6 +17,7 @@
   const btnApprove = document.getElementById("btn-approve");
   const btnSession = document.getElementById("btn-session");
   const btnDeny = document.getElementById("btn-deny");
+  const btnClose = document.getElementById("btn-close");
 
   let activeQueueId = null;
   let busy = false;
@@ -84,6 +85,9 @@
   btnApprove.addEventListener("click", () => sendDecision("approve"));
   btnSession.addEventListener("click", () => sendDecision("approve_session"));
   btnDeny.addEventListener("click", () => sendDecision("deny"));
+  btnClose.addEventListener("click", () => {
+    invoke("hide_card").catch((err) => console.error("Failed to hide card:", err));
+  });
 
   async function init() {
     await listen("queue-updated", (event) => {

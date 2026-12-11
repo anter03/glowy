@@ -10,14 +10,31 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "label": "main",
+        "label": "mascot",
+        "title": "Glowy",
+        "url": "mascot.html",
+        "width": 64,
+        "height": 64,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": true
+      },
+      {
+        "label": "card",
         "title": "Glowy Gatekeeper",
-        "width": 540,
-        "height": 420,
-        "minWidth": 420,
-        "minHeight": 320,
-        "resizable": true,
-        "alwaysOnTop": true
+        "url": "index.html",
+        "width": 480,
+        "height": 380,
+        "decorations": false,
+        "transparent": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "visible": false
       }
     ],
     "security": {

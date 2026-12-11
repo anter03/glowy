@@ -1,7 +1,7 @@
 # Glowy — Development Progress
 
 ## Current Milestone
-**Milestone 2 — Tauri v2 Approval Window + Windows Named Pipe IPC** — *Ready for User Verification*
+**Milestone 3 — Mascot Window, Position Persistence, Context Menu & Global Hotkeys** — *Ready for User Verification*
 
 ## Environment Check
 - OS: Windows 11
@@ -11,18 +11,20 @@
 - WebView2 Runtime: `158.0.4370.61`
 - Tauri v2: `tauri 2.13.0` compiled natively via `cargo` (vanilla HTML/CSS/JS frontend, no `node_modules`)
 
-## What Was Built in Milestone 2
-- `crates/ipc`: Windows Named Pipe transport (`\\.\pipe\glowy-<user-SID>`) with protected DACL restricted to the current user SID and `PIPE_REJECT_REMOTE_CLIENTS` enabled, isolated under `src/platform/`.
-- `crates/hook`: `glowy-hook` now defaults to Named Pipe mode (`--prompt-mode pipe`), returning `force_ask` (or `deny` with `--fallback deny`) immediately with exit code `0` if Glowy is closed, unreachable, or times out.
-- `apps/glowy`: Tauri v2 desktop app with:
-  - Background Named Pipe server feeding a thread-safe FIFO `ApprovalQueue` (multi-agent, multi-session).
-  - Strict session grant cache (`agent + session_id + exact command + exact working_dir`).
-  - Minimal vanilla HTML/CSS/JS frontend (`apps/glowy/ui/`) rendering full command and working directory strictly as plain text via `textContent`, with Approve / Approve for Session / Deny buttons and queue counter (`1 of N pending`).
+## What Was Built in Milestone 3
+- `apps/glowy/src/platform/`: OS-isolated Windows 11 integration (`windows.rs` + `other.rs` stub):
+  - Multi-monitor work area enumeration (`EnumDisplayMonitors` + `SPI_GETWORKAREA`).
+  - Default mascot position above the Windows clock (bottom-right of primary work area), automatic off-screen reset when saved coordinates fall outside connected monitors.
+  - Smart inward card placement (`compute_card_position`) so the card opens toward the inside of the active monitor from any corner.
+  - Request-only global Win32 hotkeys (`Alt+Y` approve, `Alt+N` deny, `Alt+S` session) via `RegisterHotKey` / `UnregisterHotKey`, unregistered immediately once no request is pending.
+- `apps/glowy/src/config.rs`: per-user JSON persistence in `%LOCALAPPDATA%\Glowy\config.json` with debounced saves during drag.
+- Two-window Tauri v2 architecture (`mascot` 64×64 transparent always-on-top `skipTaskbar` overlay + `card` borderless approval window) with native right-click menu ("Reimposta posizione", "Esci").
+- Isolated mascot UI component (`apps/glowy/ui/mascot-component.js`) accepting only state names (`idle`, `thinking`, `working`, `request`, `done`) for drop-in replacement with animations in Milestone 5.
 
 ## Milestones Checklist
-- [x] **Milestone 1**: Hook only (`PreToolUse` in `.agents/hooks.json`, terminal confirmation without touching `stdin`/`stdout`, error-case tests) — *verified live & committed*
-- [x] **Milestone 2**: Small Tauri v2 window with command, Approve & Deny connected to hook via Named Pipe — *awaiting user sign-off*
-- [ ] **Milestone 3**: Mascot window (always-on-top, draggable, saved position, off-screen reset, right-click menu, global shortcuts `Alt+Y`/`Alt+N`/`Alt+S`)
+- [x] **Milestone 1**: Hook only (`PreToolUse` in `.agents/hooks.json`, terminal confirmation without touching `stdin`/`stdout`, error-case tests) — *committed (`6fcc9e3`)*
+- [x] **Milestone 2**: Small Tauri v2 window with command, Approve & Deny connected to hook via Named Pipe — *committed (`023a468`)*
+- [x] **Milestone 3**: Mascot window (always-on-top, draggable, saved position, off-screen reset, right-click menu, global shortcuts `Alt+Y`/`Alt+N`/`Alt+S`) — *awaiting user sign-off*
 - [ ] **Milestone 4**: Full mascot states (`idle`, `thinking`, `working`, `request`, `done`) with colored circle component
 - [ ] **Milestone 5**: Animated mascot clips (WebM/WebP)
 - [ ] **Milestone 6**: README (overview, permissions, install/uninstall), license, GitHub Actions release workflow

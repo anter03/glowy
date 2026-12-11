@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Default capability for the Glowy approval window","local":true,"windows":["main"],"permissions":["core:default"]}}
+{"default":{"identifier":"default","description":"Default capability for the Glowy mascot and approval card windows","local":true,"windows":["mascot","card"],"permissions":["core:default"]}}

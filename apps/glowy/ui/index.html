@@ -13,14 +13,17 @@
           <span class="dot" id="status-dot"></span>
           <span class="title">Glowy</span>
         </div>
-        <span class="queue-badge" id="queue-badge">Idle</span>
+        <div class="topbar-right">
+          <span class="queue-badge" id="queue-badge">Idle</span>
+          <button id="btn-close" class="icon-btn" type="button" title="Hide card">&times;</button>
+        </div>
       </header>
 
       <section id="empty-state" class="empty-state">
-        <p class="empty-title">Waiting for command requests...</p>
+        <p class="empty-title">No active requests</p>
         <p class="empty-sub">
           When Antigravity wants to run a command, the full command and working
-          directory will appear here.
+          directory will appear here automatically.
         </p>
       </section>
 
@@ -46,9 +49,15 @@
         </div>
 
         <div class="actions">
-          <button id="btn-approve" class="btn btn-approve" type="button">Approve</button>
-          <button id="btn-session" class="btn btn-session" type="button">Approve for Session</button>
-          <button id="btn-deny" class="btn btn-deny" type="button">Deny</button>
+          <button id="btn-approve" class="btn btn-approve" type="button">
+            Approve <kbd>Alt+Y</kbd>
+          </button>
+          <button id="btn-session" class="btn btn-session" type="button">
+            Session <kbd>Alt+S</kbd>
+          </button>
+          <button id="btn-deny" class="btn btn-deny" type="button">
+            Deny <kbd>Alt+N</kbd>
+          </button>
         </div>
       </section>
     </main>

@@ -52,3 +52,11 @@ This document records the key architectural, security, and product decisions for
 - **Security**: Render all command strings, working directories, agent names, and session IDs strictly via `textContent` (never `innerHTML`) so malicious commands cannot inject HTML/JS into the WebView.
 - **Dev workflow**: Run and build with `cargo run -p glowy` without requiring a global `cargo-tauri` install until Milestone 6 (packaging/release).
 
+## ADR-009: Two-Window Mascot Architecture, Position Persistence & Global Hotkeys
+- **Windows**: Two separate borderless always-on-top Tauri v2 windows:
+  - `mascot`: 64×64 transparent overlay, skipped from taskbar and Alt+Tab (`skipTaskbar` + `WS_EX_TOOLWINDOW`), draggable, default position above the system clock (bottom-right of primary work area), right-click menu ("Reset position", "Quit").
+  - `card`: borderless approval/status card that opens automatically on `request` or on mascot click, dynamically positioned toward the inside of the active monitor so it never clips off-screen.
+- **Persistence**: Mascot coordinates saved per-user in `%LOCALAPPDATA%\Glowy\config.json` (JSON, no admin rights, no registry dependency). If saved coordinates fall outside all connected monitors' work areas, Glowy automatically resets to the default position above the clock.
+- **Global hotkeys**: `Alt+Y` (Approve), `Alt+N` (Deny), `Alt+S` (Approve for session) implemented via Win32 `RegisterHotKey` / `UnregisterHotKey` inside `apps/glowy/src/platform/windows.rs`, registered **only** while a request is active (`request` state) and immediately unregistered once resolved.
+
+
