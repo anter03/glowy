@@ -1,7 +1,7 @@
 //! Windows Named Pipe IPC with per-user SID naming and restricted DACL.
 
 use crate::{read_json_line, write_json_line, IpcError};
-use glowy_protocol::{ApprovalDecision, ApprovalRequest};
+use glowy_protocol::{IpcRequest, IpcResponse};
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
 use std::os::windows::io::FromRawHandle;
@@ -284,12 +284,9 @@ pub fn default_endpoint() -> Result<String, IpcError> {
     Ok(format!(r"\\.\pipe\glowy-{sid}"))
 }
 
-pub fn send_request(
-    endpoint: &str,
-    request: &ApprovalRequest,
-) -> Result<ApprovalDecision, IpcError> {
+pub fn send_message(endpoint: &str, message: &IpcRequest) -> Result<IpcResponse, IpcError> {
     let mut pipe = open_client_pipe(endpoint)?;
-    write_json_line(&mut pipe, request)?;
+    write_json_line(&mut pipe, message)?;
     read_json_line(&mut pipe)
 }
 
@@ -322,7 +319,7 @@ fn open_client_pipe(endpoint: &str) -> Result<File, IpcError> {
 
 pub fn serve_forever<F>(endpoint: &str, handler: F) -> Result<(), IpcError>
 where
-    F: Fn(ApprovalRequest) -> ApprovalDecision + Send + Sync + 'static,
+    F: Fn(IpcRequest) -> IpcResponse + Send + Sync + 'static,
 {
     let (sid, restricted_sids) = current_token_sids()?;
     // Grant Generic All exclusively to the current user SID (plus any restricted
@@ -356,9 +353,9 @@ where
             // SAFETY: `raw_handle` is a valid connected named pipe handle owned by this thread.
             let mut pipe_file = unsafe { File::from_raw_handle(raw_handle as *mut _) };
 
-            if let Ok(req) = read_json_line::<_, ApprovalRequest>(&pipe_file) {
-                let decision = handler_clone(req);
-                let _ = write_json_line(&mut pipe_file, &decision);
+            if let Ok(req) = read_json_line::<_, IpcRequest>(&pipe_file) {
+                let response = handler_clone(req);
+                let _ = write_json_line(&mut pipe_file, &response);
             }
 
             // Flush & disconnect cleanly before dropping the File handle.

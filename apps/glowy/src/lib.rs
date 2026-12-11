@@ -7,19 +7,22 @@
 mod config;
 mod platform;
 mod queue;
+mod state;
 
 use config::{default_config_path, load_config, save_config, SavedPosition};
-use glowy_protocol::{ApprovalDecision, ApprovalRequest, MascotState};
+use glowy_protocol::{
+    ApprovalDecision, ApprovalRequest, IpcRequest, IpcResponse, MascotState, StateEvent,
+};
 use platform::{
     all_work_areas, compute_card_position, default_mascot_position, is_rect_visible_on_any_monitor,
     primary_work_area, HotkeyAction, HotkeyController,
 };
 use queue::{ApprovalQueue, EnqueueOutcome, QueueSnapshot, UserAction};
-use serde::Serialize;
+use state::{EffectiveStatus, SessionTracker};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
 
@@ -29,15 +32,9 @@ const EVENT_MASCOT_STATE: &str = "mascot-state";
 const MASCOT_MARGIN_PX: i32 = 16;
 const CARD_GAP_PX: i32 = 10;
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct MascotStatePayload {
-    state: MascotState,
-    pending_count: usize,
-}
-
 struct AppState {
     queue: Arc<Mutex<ApprovalQueue>>,
+    tracker: Arc<Mutex<SessionTracker>>,
     hotkeys: Arc<HotkeyController>,
     config_path: PathBuf,
 }
@@ -49,10 +46,13 @@ fn get_queue_state(state: State<'_, AppState>) -> QueueSnapshot {
 }
 
 #[tauri::command]
-fn get_mascot_state(state: State<'_, AppState>) -> MascotStatePayload {
-    let guard = state.queue.lock().unwrap_or_else(|e| e.into_inner());
-    let snap = guard.snapshot();
-    mascot_payload_from_snapshot(&snap)
+fn get_mascot_state(state: State<'_, AppState>) -> EffectiveStatus {
+    let pending_count = {
+        let q = state.queue.lock().unwrap_or_else(|e| e.into_inner());
+        q.snapshot().pending_count
+    };
+    let tracker = state.tracker.lock().unwrap_or_else(|e| e.into_inner());
+    tracker.effective_status(pending_count)
 }
 
 #[tauri::command]
@@ -69,13 +69,38 @@ fn respond_request(
         other => return Err(format!("unsupported action: {other}")),
     };
 
-    let snapshot = {
+    let (resolved_meta, snapshot) = {
         let mut guard = state.queue.lock().unwrap_or_else(|e| e.into_inner());
-        guard.resolve(queue_id, parsed_action);
-        guard.snapshot()
+        let meta = guard.resolve_with_meta(queue_id, parsed_action);
+        let snapshot = guard.snapshot();
+        (meta, snapshot)
     };
 
-    sync_ui_and_hotkeys(&app, &state.hotkeys, &snapshot, false);
+    if let Some((agent, session_id)) = resolved_meta {
+        let mut tracker = state.tracker.lock().unwrap_or_else(|e| e.into_inner());
+        match parsed_action {
+            UserAction::Approve | UserAction::ApproveForSession => {
+                tracker.set_session_state(
+                    agent,
+                    session_id,
+                    MascotState::Working,
+                    Some("Executing approved command...".to_string()),
+                    Instant::now(),
+                );
+            }
+            UserAction::Deny => {
+                tracker.set_session_state(
+                    agent,
+                    session_id,
+                    MascotState::Thinking,
+                    Some("Command denied, waiting for agent...".to_string()),
+                    Instant::now(),
+                );
+            }
+        }
+    }
+
+    sync_ui_and_hotkeys(&app, &state.tracker, &state.hotkeys, &snapshot, false);
     Ok(snapshot)
 }
 
@@ -102,7 +127,12 @@ fn toggle_card(app: AppHandle, state: State<'_, AppState>) -> Result<(), String>
             let guard = state.queue.lock().unwrap_or_else(|e| e.into_inner());
             guard.snapshot()
         };
+        let status = {
+            let tracker = state.tracker.lock().unwrap_or_else(|e| e.into_inner());
+            tracker.effective_status(snapshot.pending_count)
+        };
         let _ = app.emit(EVENT_QUEUE_UPDATED, &snapshot);
+        let _ = app.emit(EVENT_MASCOT_STATE, &status);
         position_card_relative_to_mascot(&app);
         let _ = card.show();
         let _ = card.set_focus();
@@ -138,20 +168,21 @@ fn show_mascot_menu(app: AppHandle) -> Result<(), String> {
     mascot.popup_menu(&menu).map_err(|e| e.to_string())
 }
 
-fn mascot_payload_from_snapshot(snapshot: &QueueSnapshot) -> MascotStatePayload {
-    let state = if snapshot.pending_count > 0 {
-        MascotState::Request
-    } else {
-        MascotState::Idle
+fn emit_mascot_status(
+    app: &AppHandle,
+    tracker: &Arc<Mutex<SessionTracker>>,
+    pending_count: usize,
+) {
+    let status = {
+        let guard = tracker.lock().unwrap_or_else(|e| e.into_inner());
+        guard.effective_status(pending_count)
     };
-    MascotStatePayload {
-        state,
-        pending_count: snapshot.pending_count,
-    }
+    let _ = app.emit(EVENT_MASCOT_STATE, &status);
 }
 
 fn sync_ui_and_hotkeys(
     app: &AppHandle,
+    tracker: &Arc<Mutex<SessionTracker>>,
     hotkeys: &HotkeyController,
     snapshot: &QueueSnapshot,
     auto_open_card: bool,
@@ -160,7 +191,7 @@ fn sync_ui_and_hotkeys(
     hotkeys.set_active(has_request);
 
     let _ = app.emit(EVENT_QUEUE_UPDATED, snapshot);
-    let _ = app.emit(EVENT_MASCOT_STATE, mascot_payload_from_snapshot(snapshot));
+    emit_mascot_status(app, tracker, snapshot.pending_count);
 
     if let Some(card) = app.get_webview_window("card") {
         if has_request && auto_open_card {
@@ -259,7 +290,6 @@ fn start_debounced_config_saver(config_path: PathBuf) -> mpsc::Sender<SavedPosit
     let (tx, rx) = mpsc::channel::<SavedPosition>();
     std::thread::spawn(move || {
         while let Ok(mut latest) = rx.recv() {
-            // Coalesce rapid drag move events before writing config.json.
             while let Ok(newer) = rx.recv_timeout(Duration::from_millis(250)) {
                 latest = newer;
             }
@@ -271,12 +301,16 @@ fn start_debounced_config_saver(config_path: PathBuf) -> mpsc::Sender<SavedPosit
     tx
 }
 
-fn handle_ipc_request(
+fn handle_approval_request(
     app: &AppHandle,
     queue: &Arc<Mutex<ApprovalQueue>>,
+    tracker: &Arc<Mutex<SessionTracker>>,
     hotkeys: &Arc<HotkeyController>,
     request: ApprovalRequest,
 ) -> ApprovalDecision {
+    let agent = request.agent.clone();
+    let session_id = request.session_id.clone();
+
     let (outcome, snapshot) = {
         let mut guard = queue.lock().unwrap_or_else(|e| e.into_inner());
         let outcome = guard.enqueue(request);
@@ -285,9 +319,22 @@ fn handle_ipc_request(
     };
 
     match outcome {
-        EnqueueOutcome::AutoApprovedBySession => ApprovalDecision::Approve,
+        EnqueueOutcome::AutoApprovedBySession => {
+            {
+                let mut t = tracker.lock().unwrap_or_else(|e| e.into_inner());
+                t.set_session_state(
+                    agent,
+                    session_id,
+                    MascotState::Working,
+                    Some("Executing session-approved command...".to_string()),
+                    Instant::now(),
+                );
+            }
+            emit_mascot_status(app, tracker, snapshot.pending_count);
+            ApprovalDecision::Approve
+        }
         EnqueueOutcome::Queued { receiver, .. } => {
-            sync_ui_and_hotkeys(app, hotkeys, &snapshot, true);
+            sync_ui_and_hotkeys(app, tracker, hotkeys, &snapshot, true);
 
             receiver.recv().unwrap_or_else(|_| ApprovalDecision::FallbackAsk {
                 reason: "Glowy window closed before a decision was made".to_string(),
@@ -296,12 +343,33 @@ fn handle_ipc_request(
     }
 }
 
+fn handle_state_event(
+    app: &AppHandle,
+    queue: &Arc<Mutex<ApprovalQueue>>,
+    tracker: &Arc<Mutex<SessionTracker>>,
+    event: StateEvent,
+) {
+    {
+        let mut guard = tracker.lock().unwrap_or_else(|e| e.into_inner());
+        guard.update_event(event, Instant::now());
+    }
+    let pending_count = {
+        let q = queue.lock().unwrap_or_else(|e| e.into_inner());
+        q.snapshot().pending_count
+    };
+    emit_mascot_status(app, tracker, pending_count);
+}
+
 pub fn run() {
-    let queue = Arc::new(Mutex::new(ApprovalQueue::default()));
     let config_path = default_config_path();
+    let initial_cfg = load_config(&config_path);
+
+    let queue = Arc::new(Mutex::new(ApprovalQueue::default()));
+    let tracker = Arc::new(Mutex::new(SessionTracker::new(initial_cfg.done_hold_secs)));
     let save_tx = start_debounced_config_saver(config_path.clone());
 
     let queue_for_setup = Arc::clone(&queue);
+    let tracker_for_setup = Arc::clone(&tracker);
     let config_path_for_setup = config_path.clone();
     let save_tx_for_setup = save_tx.clone();
 
@@ -331,26 +399,51 @@ pub fn run() {
             // Start request-scoped global hotkeys (Alt+Y, Alt+N, Alt+S).
             let hk_handle = handle.clone();
             let hk_queue = Arc::clone(&queue_for_setup);
+            let hk_tracker = Arc::clone(&tracker_for_setup);
             let hotkeys = Arc::new(HotkeyController::start(move |action| {
                 let user_action = match action {
                     HotkeyAction::Approve => UserAction::Approve,
                     HotkeyAction::Deny => UserAction::Deny,
                     HotkeyAction::ApproveForSession => UserAction::ApproveForSession,
                 };
-                let (resolved, snapshot) = {
+                let (resolved_meta, snapshot) = {
                     let mut guard = hk_queue.lock().unwrap_or_else(|e| e.into_inner());
-                    let resolved = guard.resolve_front(user_action);
+                    let meta = guard.resolve_front_with_meta(user_action);
                     let snapshot = guard.snapshot();
-                    (resolved, snapshot)
+                    (meta, snapshot)
                 };
-                if resolved {
+                if let Some((agent, session_id)) = resolved_meta {
+                    {
+                        let mut t = hk_tracker.lock().unwrap_or_else(|e| e.into_inner());
+                        match user_action {
+                            UserAction::Approve | UserAction::ApproveForSession => {
+                                t.set_session_state(
+                                    agent,
+                                    session_id,
+                                    MascotState::Working,
+                                    Some("Executing approved command...".to_string()),
+                                    Instant::now(),
+                                );
+                            }
+                            UserAction::Deny => {
+                                t.set_session_state(
+                                    agent,
+                                    session_id,
+                                    MascotState::Thinking,
+                                    Some("Command denied, waiting for agent...".to_string()),
+                                    Instant::now(),
+                                );
+                            }
+                        }
+                    }
                     let state = hk_handle.state::<AppState>();
-                    sync_ui_and_hotkeys(&hk_handle, &state.hotkeys, &snapshot, false);
+                    sync_ui_and_hotkeys(&hk_handle, &state.tracker, &state.hotkeys, &snapshot, false);
                 }
             }));
 
             app.manage(AppState {
                 queue: Arc::clone(&queue_for_setup),
+                tracker: Arc::clone(&tracker_for_setup),
                 hotkeys: Arc::clone(&hotkeys),
                 config_path: config_path_for_setup.clone(),
             });
@@ -372,9 +465,29 @@ pub fn run() {
                 });
             }
 
+            // Watchdog & `done` auto-return ticker (runs every 500ms).
+            let tick_handle = handle.clone();
+            let tick_queue = Arc::clone(&queue_for_setup);
+            let tick_tracker = Arc::clone(&tracker_for_setup);
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_millis(500));
+                let changed = {
+                    let mut guard = tick_tracker.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.expire(Instant::now())
+                };
+                if changed {
+                    let pending = {
+                        let q = tick_queue.lock().unwrap_or_else(|e| e.into_inner());
+                        q.snapshot().pending_count
+                    };
+                    emit_mascot_status(&tick_handle, &tick_tracker, pending);
+                }
+            });
+
             // Start Windows Named Pipe IPC server in a background thread.
             let ipc_handle = handle.clone();
             let ipc_queue = Arc::clone(&queue_for_setup);
+            let ipc_tracker = Arc::clone(&tracker_for_setup);
             let ipc_hotkeys = Arc::clone(&hotkeys);
             std::thread::spawn(move || {
                 let endpoint = match glowy_ipc::default_endpoint() {
@@ -385,8 +498,18 @@ pub fn run() {
                     }
                 };
 
-                if let Err(err) = glowy_ipc::serve_forever(&endpoint, move |req| {
-                    handle_ipc_request(&ipc_handle, &ipc_queue, &ipc_hotkeys, req)
+                if let Err(err) = glowy_ipc::serve_forever(&endpoint, move |msg| match msg {
+                    IpcRequest::Approval(req) => IpcResponse::Decision(handle_approval_request(
+                        &ipc_handle,
+                        &ipc_queue,
+                        &ipc_tracker,
+                        &ipc_hotkeys,
+                        req,
+                    )),
+                    IpcRequest::State(ev) => {
+                        handle_state_event(&ipc_handle, &ipc_queue, &ipc_tracker, ev);
+                        IpcResponse::Ack
+                    }
                 }) {
                     eprintln!("Glowy IPC server stopped: {err}");
                 }

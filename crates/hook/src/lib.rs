@@ -2,7 +2,9 @@
 
 pub mod platform;
 
-use glowy_adapter_antigravity::{parse_pre_tool_use, serialize_pre_tool_use_decision};
+use glowy_adapter_antigravity::{
+    parse_pre_tool_use, parse_state_event, serialize_pre_tool_use_decision, HookEvent,
+};
 use glowy_protocol::{ApprovalDecision, ApprovalRequest, FallbackMode};
 use std::io::Read;
 use std::sync::mpsc;
@@ -34,6 +36,7 @@ pub enum PromptMode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookConfig {
     pub adapter: AdapterKind,
+    pub event: HookEvent,
     pub fallback: FallbackMode,
     pub timeout: Duration,
     pub prompt_mode: PromptMode,
@@ -44,6 +47,7 @@ impl Default for HookConfig {
     fn default() -> Self {
         Self {
             adapter: AdapterKind::Antigravity,
+            event: HookEvent::PreToolUse,
             fallback: FallbackMode::ForceAsk,
             timeout: Duration::from_secs(110),
             prompt_mode: PromptMode::Pipe,
@@ -71,6 +75,12 @@ where
                     "antigravity" => cfg.adapter = AdapterKind::Antigravity,
                     other => return Err(format!("unsupported agent adapter: {other}")),
                 }
+            }
+            "--event" => {
+                let value = iter
+                    .next()
+                    .ok_or_else(|| "missing value for --event".to_string())?;
+                cfg.event = HookEvent::parse_cli(value.as_ref())?;
             }
             "--fallback" => {
                 let value = iter
@@ -138,6 +148,31 @@ pub fn read_bounded_stdin<R: Read>(reader: R) -> Result<String, String> {
         return Err("hook stdin payload exceeded 1 MiB safety limit".to_string());
     }
     Ok(buf)
+}
+
+/// Handles non-gatekeeper lifecycle hooks (`SessionStart`, `PreInvocation`,
+/// `PostToolUse`, `Stop`) by forwarding a `StateEvent` to Glowy if running.
+///
+/// Always returns the adapter's safe ack JSON so a closed Glowy app never
+/// slows down or blocks the agent.
+pub fn handle_state_hook(raw_stdin: &str, cfg: &HookConfig) -> String {
+    if let Ok(event) = parse_state_event(raw_stdin, cfg.event) {
+        if cfg.prompt_mode == PromptMode::Pipe {
+            let endpoint = cfg
+                .pipe_endpoint
+                .clone()
+                .or_else(|| glowy_ipc::default_endpoint().ok());
+            if let Some(ep) = endpoint {
+                let (tx, rx) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = glowy_ipc::send_state_event(&ep, &event);
+                    let _ = tx.send(());
+                });
+                let _ = rx.recv_timeout(cfg.timeout.min(Duration::from_secs(2)));
+            }
+        }
+    }
+    cfg.event.ack_stdout().to_string()
 }
 
 /// Evaluates a raw hook payload and returns a guaranteed-safe `ApprovalDecision`.

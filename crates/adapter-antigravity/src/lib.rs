@@ -4,7 +4,7 @@
 //! agent-neutral `ApprovalRequest`, and serializes `ApprovalDecision` back into
 //! Antigravity's strict protojson stdout contract.
 
-use glowy_protocol::{ActionKind, AgentKind, ApprovalDecision, ApprovalRequest};
+use glowy_protocol::{ActionKind, AgentKind, ApprovalDecision, ApprovalRequest, MascotState, StateEvent};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -70,6 +70,120 @@ pub struct PreToolUseOutput {
     pub decision: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+}
+
+/// Supported Antigravity lifecycle hook events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookEvent {
+    PreToolUse,
+    PostToolUse,
+    PreInvocation,
+    SessionStart,
+    Stop,
+}
+
+impl HookEvent {
+    pub fn parse_cli(value: &str) -> Result<Self, String> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "pretooluse" | "pre-tool-use" | "pre_tool_use" => Ok(Self::PreToolUse),
+            "posttooluse" | "post-tool-use" | "post_tool_use" => Ok(Self::PostToolUse),
+            "preinvocation" | "pre-invocation" | "pre_invocation" => Ok(Self::PreInvocation),
+            "sessionstart" | "session-start" | "session_start" => Ok(Self::SessionStart),
+            "stop" => Ok(Self::Stop),
+            other => Err(format!("unsupported hook event: {other}")),
+        }
+    }
+
+    pub fn ack_stdout(self) -> &'static str {
+        match self {
+            Self::Stop => r#"{"decision":"stop"}"#,
+            _ => "{}",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LifecycleInput {
+    #[serde(default)]
+    conversation_id: String,
+    #[serde(default)]
+    hook_event_name: Option<String>,
+    #[serde(default)]
+    termination_reason: Option<String>,
+    #[serde(default)]
+    fully_idle: Option<bool>,
+    #[serde(default)]
+    tool_call: Option<ToolCallInput>,
+}
+
+/// Parses non-gatekeeper Antigravity lifecycle hooks (`SessionStart`,
+/// `PreInvocation`, `PostToolUse`, `Stop`) into a neutral `StateEvent`.
+pub fn parse_state_event(raw_json: &str, expected: HookEvent) -> Result<StateEvent, AdapterError> {
+    let trimmed = raw_json.trim();
+    if trimmed.is_empty() {
+        return Err(AdapterError::EmptyInput);
+    }
+
+    let input: LifecycleInput =
+        serde_json::from_str(trimmed).map_err(|e| AdapterError::InvalidJson(e.to_string()))?;
+
+    let session_id = if input.conversation_id.trim().is_empty() {
+        "default".to_string()
+    } else {
+        input.conversation_id.trim().to_string()
+    };
+
+    let effective_event = match input.hook_event_name.as_deref() {
+        Some("SessionStart") => HookEvent::SessionStart,
+        Some("PreInvocation") => HookEvent::PreInvocation,
+        Some("PostToolUse") => HookEvent::PostToolUse,
+        Some("Stop") => HookEvent::Stop,
+        _ => expected,
+    };
+
+    let (state, detail) = match effective_event {
+        HookEvent::SessionStart => (MascotState::Idle, Some("Session started".to_string())),
+        HookEvent::PreInvocation => (
+            MascotState::Thinking,
+            Some("Thinking on next step...".to_string()),
+        ),
+        HookEvent::PostToolUse => {
+            let tool = input
+                .tool_call
+                .map(|t| t.name)
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(|| "tool".to_string());
+            (
+                MascotState::Thinking,
+                Some(format!("Finished {tool}, analyzing result...")),
+            )
+        }
+        HookEvent::Stop => {
+            let reason = input.termination_reason.as_deref().unwrap_or("NO_TOOL_CALL");
+            if matches!(reason, "ERROR" | "USER_CANCELED") {
+                (MascotState::Idle, Some(format!("Stopped ({reason})")))
+            } else if input.fully_idle == Some(false) {
+                (
+                    MascotState::Working,
+                    Some("Background task still running...".to_string()),
+                )
+            } else {
+                (MascotState::Done, Some("Task completed".to_string()))
+            }
+        }
+        HookEvent::PreToolUse => (
+            MascotState::Request,
+            Some("Waiting for approval".to_string()),
+        ),
+    };
+
+    Ok(StateEvent {
+        agent: AgentKind::Antigravity,
+        session_id,
+        state,
+        detail,
+    })
 }
 
 /// Parses an Antigravity `PreToolUse` stdin payload into a neutral `ApprovalRequest`.
@@ -282,5 +396,24 @@ mod tests {
             reason: "Timed out".to_string(),
         });
         assert_eq!(ask, r#"{"decision":"force_ask","reason":"Timed out"}"#);
+    }
+
+    #[test]
+    fn maps_lifecycle_events_to_mascot_states() {
+        let pre_inv = r#"{"conversationId":"c1","hookEventName":"PreInvocation","invocationNum":0}"#;
+        let ev = parse_state_event(pre_inv, HookEvent::PreInvocation).unwrap();
+        assert_eq!(ev.state, MascotState::Thinking);
+
+        let stop_done = r#"{"conversationId":"c1","hookEventName":"Stop","terminationReason":"NO_TOOL_CALL","fullyIdle":true}"#;
+        let ev = parse_state_event(stop_done, HookEvent::Stop).unwrap();
+        assert_eq!(ev.state, MascotState::Done);
+
+        let stop_canceled = r#"{"conversationId":"c1","hookEventName":"Stop","terminationReason":"USER_CANCELED","fullyIdle":true}"#;
+        let ev = parse_state_event(stop_canceled, HookEvent::Stop).unwrap();
+        assert_eq!(ev.state, MascotState::Idle);
+
+        let stop_bg = r#"{"conversationId":"c1","hookEventName":"Stop","terminationReason":"NO_TOOL_CALL","fullyIdle":false}"#;
+        let ev = parse_state_event(stop_bg, HookEvent::Stop).unwrap();
+        assert_eq!(ev.state, MascotState::Working);
     }
 }

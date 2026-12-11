@@ -1,16 +1,49 @@
 {
   "glowy-gatekeeper": {
     "enabled": false,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "..\\target\\debug\\glowy-hook.exe --agent antigravity --event SessionStart --timeout-secs 2",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "..\\target\\debug\\glowy-hook.exe --agent antigravity --event PreInvocation --timeout-secs 2",
+        "timeout": 5
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "run_command",
         "hooks": [
           {
             "type": "command",
-            "command": "..\\target\\debug\\glowy-hook.exe --agent antigravity --fallback force-ask --timeout-secs 110",
+            "command": "..\\target\\debug\\glowy-hook.exe --agent antigravity --event PreToolUse --fallback force-ask --timeout-secs 110",
             "timeout": 120
           }
         ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "..\\target\\debug\\glowy-hook.exe --agent antigravity --event PostToolUse --timeout-secs 2",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "..\\target\\debug\\glowy-hook.exe --agent antigravity --event Stop --timeout-secs 2",
+        "timeout": 5
       }
     ]
   }

@@ -6,7 +6,7 @@
 
 pub mod platform;
 
-use glowy_protocol::{ApprovalDecision, ApprovalRequest};
+use glowy_protocol::{ApprovalDecision, ApprovalRequest, IpcRequest, IpcResponse, StateEvent};
 use std::fmt;
 use std::io::{BufRead, BufReader, Read, Write};
 
@@ -39,17 +39,37 @@ pub fn default_endpoint() -> Result<String, IpcError> {
     platform::default_endpoint()
 }
 
+/// Sends a generic `IpcRequest` over the local IPC channel and reads the `IpcResponse`.
+pub fn send_message(endpoint: &str, message: &IpcRequest) -> Result<IpcResponse, IpcError> {
+    platform::send_message(endpoint, message)
+}
+
 /// Sends an `ApprovalRequest` over the local IPC channel and waits synchronously
 /// for the `ApprovalDecision` response.
 pub fn send_request(endpoint: &str, request: &ApprovalRequest) -> Result<ApprovalDecision, IpcError> {
-    platform::send_request(endpoint, request)
+    match send_message(endpoint, &IpcRequest::Approval(request.clone()))? {
+        IpcResponse::Decision(decision) => Ok(decision),
+        IpcResponse::Ack => Err(IpcError::Protocol(
+            "expected ApprovalDecision response, got Ack".to_string(),
+        )),
+    }
+}
+
+/// Sends a non-blocking `StateEvent` notification to Glowy.
+pub fn send_state_event(endpoint: &str, event: &StateEvent) -> Result<(), IpcError> {
+    match send_message(endpoint, &IpcRequest::State(event.clone()))? {
+        IpcResponse::Ack => Ok(()),
+        IpcResponse::Decision(_) => Err(IpcError::Protocol(
+            "expected Ack response for state event".to_string(),
+        )),
+    }
 }
 
 /// Starts serving incoming IPC connections on `endpoint`, invoking `handler`
 /// concurrently on a worker thread for each connected hook client.
 pub fn serve_forever<F>(endpoint: &str, handler: F) -> Result<(), IpcError>
 where
-    F: Fn(ApprovalRequest) -> ApprovalDecision + Send + Sync + 'static,
+    F: Fn(IpcRequest) -> IpcResponse + Send + Sync + 'static,
 {
     platform::serve_forever(endpoint, handler)
 }
@@ -89,12 +109,12 @@ pub(crate) fn read_json_line<R: Read, T: serde::de::DeserializeOwned>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glowy_protocol::{ActionKind, AgentKind};
+    use glowy_protocol::{ActionKind, AgentKind, MascotState};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     #[cfg(windows)]
     #[test]
-    fn named_pipe_roundtrip_with_current_user_acl() {
+    fn named_pipe_roundtrip_for_approval_and_state_events() {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -103,20 +123,20 @@ mod tests {
         let server_ep = endpoint.clone();
 
         std::thread::spawn(move || {
-            if let Err(err) = serve_forever(&server_ep, |req| {
-                if req.command == "git status" {
-                    ApprovalDecision::Approve
-                } else {
-                    ApprovalDecision::Deny {
-                        reason: "unexpected command".to_string(),
+            let _ = serve_forever(&server_ep, |msg| match msg {
+                IpcRequest::Approval(req) => {
+                    if req.command == "git status" {
+                        IpcResponse::Decision(ApprovalDecision::Approve)
+                    } else {
+                        IpcResponse::Decision(ApprovalDecision::Deny {
+                            reason: "unexpected command".to_string(),
+                        })
                     }
                 }
-            }) {
-                eprintln!("serve_forever failed: {err}");
-            }
+                IpcRequest::State(_) => IpcResponse::Ack,
+            });
         });
 
-        // Give the server thread a brief moment to create the pipe instance.
         std::thread::sleep(Duration::from_millis(80));
 
         let req = ApprovalRequest {
@@ -130,8 +150,16 @@ mod tests {
             explanation: Some("Check status".to_string()),
         };
 
-        let decision = send_request(&endpoint, &req).expect("roundtrip should succeed");
+        let decision = send_request(&endpoint, &req).expect("approval roundtrip should succeed");
         assert_eq!(decision, ApprovalDecision::Approve);
+
+        let ev = StateEvent {
+            agent: AgentKind::Antigravity,
+            session_id: "sess-1".to_string(),
+            state: MascotState::Thinking,
+            detail: Some("PreInvocation".to_string()),
+        };
+        send_state_event(&endpoint, &ev).expect("state event roundtrip should succeed");
     }
 
     #[cfg(windows)]

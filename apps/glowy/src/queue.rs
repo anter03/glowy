@@ -78,14 +78,14 @@ impl ApprovalQueue {
         }
     }
 
-    pub fn resolve(&mut self, queue_id: u64, action: UserAction) -> bool {
-        let Some(pos) = self.pending.iter().position(|item| item.queue_id == queue_id) else {
-            return false;
-        };
-
-        let Some(item) = self.pending.remove(pos) else {
-            return false;
-        };
+    pub fn resolve_with_meta(
+        &mut self,
+        queue_id: u64,
+        action: UserAction,
+    ) -> Option<(glowy_protocol::AgentKind, String)> {
+        let pos = self.pending.iter().position(|item| item.queue_id == queue_id)?;
+        let item = self.pending.remove(pos)?;
+        let meta = (item.request.agent.clone(), item.request.session_id.clone());
 
         let decision = match action {
             UserAction::Approve => ApprovalDecision::Approve,
@@ -99,14 +99,20 @@ impl ApprovalQueue {
         };
 
         let _ = item.responder.send(decision);
-        true
+        Some(meta)
     }
 
-    pub fn resolve_front(&mut self, action: UserAction) -> bool {
-        let Some(front_id) = self.pending.front().map(|item| item.queue_id) else {
-            return false;
-        };
-        self.resolve(front_id, action)
+    pub fn resolve_front_with_meta(
+        &mut self,
+        action: UserAction,
+    ) -> Option<(glowy_protocol::AgentKind, String)> {
+        let front_id = self.pending.front().map(|item| item.queue_id)?;
+        self.resolve_with_meta(front_id, action)
+    }
+
+    #[allow(dead_code)]
+    pub fn resolve(&mut self, queue_id: u64, action: UserAction) -> bool {
+        self.resolve_with_meta(queue_id, action).is_some()
     }
 
     pub fn snapshot(&self) -> QueueSnapshot {

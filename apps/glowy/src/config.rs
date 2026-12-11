@@ -4,15 +4,34 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub const DEFAULT_DONE_HOLD_SECS: u64 = 2;
+
+fn default_done_hold_secs() -> u64 {
+    DEFAULT_DONE_HOLD_SECS
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedPosition {
     pub x: i32,
     pub y: i32,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UserConfig {
     pub mascot_position: Option<SavedPosition>,
+    /// Seconds to stay in the green `done` state before returning to `idle`.
+    /// Default: 2. Set to 0 to keep `done` until the next event.
+    #[serde(default = "default_done_hold_secs")]
+    pub done_hold_secs: u64,
+}
+
+impl Default for UserConfig {
+    fn default() -> Self {
+        Self {
+            mascot_position: None,
+            done_hold_secs: DEFAULT_DONE_HOLD_SECS,
+        }
+    }
 }
 
 /// Returns `%LOCALAPPDATA%\Glowy\config.json` on Windows (or a fallback path).
@@ -63,9 +82,15 @@ mod tests {
 
         let cfg = UserConfig {
             mascot_position: Some(SavedPosition { x: 1234, y: 567 }),
+            done_hold_secs: 4,
         };
         save_config(&path, &cfg).expect("save should succeed");
         assert_eq!(load_config(&path), cfg);
+
+        // Missing `done_hold_secs` in older config files must default to 2.
+        fs::write(&path, r#"{"mascot_position":{"x":10,"y":20}}"#).unwrap();
+        let legacy = load_config(&path);
+        assert_eq!(legacy.done_hold_secs, DEFAULT_DONE_HOLD_SECS);
 
         let _ = fs::remove_dir_all(&dir);
     }

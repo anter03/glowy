@@ -5,7 +5,10 @@
 //! errors and panics, writes a valid strict JSON fallback decision to `stdout`,
 //! flushes it, and always exits with code `0`.
 
-use glowy_hook::{format_output, handle_payload, parse_args, read_bounded_stdin, AdapterKind};
+use glowy_adapter_antigravity::HookEvent;
+use glowy_hook::{
+    format_output, handle_payload, handle_state_hook, parse_args, read_bounded_stdin, AdapterKind,
+};
 use glowy_protocol::FallbackMode;
 use std::io::{self, Write};
 use std::panic;
@@ -42,10 +45,17 @@ fn run_hook() -> String {
     let raw_stdin = match read_bounded_stdin(io::stdin().lock()) {
         Ok(raw) => raw,
         Err(err) => {
+            if cfg.event != HookEvent::PreToolUse {
+                return cfg.event.ack_stdout().to_string();
+            }
             let decision = cfg.fallback.to_decision(err);
             return format_output(&decision, cfg.adapter);
         }
     };
+
+    if cfg.event != HookEvent::PreToolUse {
+        return handle_state_hook(&raw_stdin, &cfg);
+    }
 
     let decision = handle_payload(&raw_stdin, &cfg);
     format_output(&decision, cfg.adapter)

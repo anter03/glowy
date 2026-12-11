@@ -109,6 +109,31 @@ impl FallbackMode {
     }
 }
 
+/// Non-blocking lifecycle state update sent from a hook to Glowy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StateEvent {
+    pub agent: AgentKind,
+    pub session_id: String,
+    pub state: MascotState,
+    pub detail: Option<String>,
+}
+
+/// Unified IPC request envelope sent over the local Named Pipe.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum IpcRequest {
+    Approval(ApprovalRequest),
+    State(StateEvent),
+}
+
+/// Unified IPC response envelope returned by the Glowy desktop app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum IpcResponse {
+    Decision(ApprovalDecision),
+    Ack,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

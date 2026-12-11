@@ -6,7 +6,10 @@
   --text: #eef2f8;
   --muted: #98a4b8;
   --idle: #5cc8ff;
+  --thinking: #ffd166;
+  --working: #f59e0b;
   --request: #ff6f59;
+  --done: #34d399;
   --approve: #28a76a;
   --approve-hover: #2ec27b;
   --session: #2f5fa8;
@@ -84,8 +87,20 @@ body {
   background: var(--idle);
 }
 
-.dot.request {
+.dot[data-state="idle"] {
+  background: var(--idle);
+}
+.dot[data-state="thinking"] {
+  background: var(--thinking);
+}
+.dot[data-state="working"] {
+  background: var(--working);
+}
+.dot[data-state="request"] {
   background: var(--request);
+}
+.dot[data-state="done"] {
+  background: var(--done);
 }
 
 .title {

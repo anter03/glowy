@@ -105,7 +105,7 @@ fn internal_timeout_exits_promptly_with_exit_0_and_force_ask() {
 #[cfg(windows)]
 #[test]
 fn pipe_mode_roundtrip_and_closed_app_fallback() {
-    use glowy_protocol::ApprovalDecision;
+    use glowy_protocol::{ApprovalDecision, IpcRequest, IpcResponse};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     let nanos = SystemTime::now()
@@ -120,14 +120,17 @@ fn pipe_mode_roundtrip_and_closed_app_fallback() {
     let live_pipe = format!(r"\\.\pipe\glowy-e2e-live-{}-{nanos}", std::process::id());
     let server_pipe = live_pipe.clone();
     std::thread::spawn(move || {
-        let _ = glowy_ipc::serve_forever(&server_pipe, |req| {
-            if req.command == "git status" {
-                ApprovalDecision::Approve
-            } else {
-                ApprovalDecision::Deny {
-                    reason: "Blocked by test server".to_string(),
+        let _ = glowy_ipc::serve_forever(&server_pipe, |msg| match msg {
+            IpcRequest::Approval(req) => {
+                if req.command == "git status" {
+                    IpcResponse::Decision(ApprovalDecision::Approve)
+                } else {
+                    IpcResponse::Decision(ApprovalDecision::Deny {
+                        reason: "Blocked by test server".to_string(),
+                    })
                 }
             }
+            IpcRequest::State(_) => IpcResponse::Ack,
         });
     });
 
@@ -136,4 +139,21 @@ fn pipe_mode_roundtrip_and_closed_app_fallback() {
     let (code_ok, out_ok) = run_hook(&["--prompt-mode", "pipe", "--pipe", &live_pipe], valid_payload());
     assert_eq!(code_ok, 0);
     assert_eq!(out_ok, r#"{"decision":"allow"}"#);
+
+    // State event hook should exit 0 with `{}` (or `{"decision":"stop"}` for Stop).
+    let pre_inv = r#"{"conversationId":"conv-e2e-1","hookEventName":"PreInvocation","invocationNum":0}"#;
+    let (code_st, out_st) = run_hook(
+        &["--event", "PreInvocation", "--pipe", &live_pipe],
+        pre_inv,
+    );
+    assert_eq!(code_st, 0);
+    assert_eq!(out_st, "{}");
+
+    let stop_payload = r#"{"conversationId":"conv-e2e-1","hookEventName":"Stop","terminationReason":"NO_TOOL_CALL","fullyIdle":true}"#;
+    let (code_stop, out_stop) = run_hook(
+        &["--event", "Stop", "--pipe", &missing_pipe],
+        stop_payload,
+    );
+    assert_eq!(code_stop, 0);
+    assert_eq!(out_stop, r#"{"decision":"stop"}"#);
 }

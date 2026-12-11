@@ -59,4 +59,11 @@ This document records the key architectural, security, and product decisions for
 - **Persistence**: Mascot coordinates saved per-user in `%LOCALAPPDATA%\Glowy\config.json` (JSON, no admin rights, no registry dependency). If saved coordinates fall outside all connected monitors' work areas, Glowy automatically resets to the default position above the clock.
 - **Global hotkeys**: `Alt+Y` (Approve), `Alt+N` (Deny), `Alt+S` (Approve for session) implemented via Win32 `RegisterHotKey` / `UnregisterHotKey` inside `apps/glowy/src/platform/windows.rs`, registered **only** while a request is active (`request` state) and immediately unregistered once resolved.
 
+## ADR-010: Multi-Session State Machine & Configurable `done` Hold Time
+- **IPC envelope**: Unified `IpcRequest` (`Approval` / `State`) and `IpcResponse` (`Decision` / `Ack`) over the existing per-user Named Pipe. Non-gatekeeper hooks (`SessionStart`, `PreInvocation`, `PostToolUse`, `Stop`) always exit `0` with `{}` immediately if Glowy is closed.
+- **State priority across concurrent sessions**: `request` > `working` > `thinking` > `done` > `idle`.
+- **Configurable `done` duration**: `done_hold_secs` in `%LOCALAPPDATA%\Glowy\config.json` defaults to **`2` seconds**, after which `done` transitions back to `idle` (setting `0` holds `done` until the next event or click).
+- **Inactivity watchdog**: Sessions stuck in `thinking` or `working` without events for 90 seconds automatically return to `idle` in case the agent exits abruptly without emitting `Stop`.
+
+
 
