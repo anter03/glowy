@@ -101,3 +101,39 @@ fn internal_timeout_exits_promptly_with_exit_0_and_force_ask() {
         "hook took too long to time out: {elapsed:?}"
     );
 }
+
+#[cfg(windows)]
+#[test]
+fn pipe_mode_roundtrip_and_closed_app_fallback() {
+    use glowy_protocol::ApprovalDecision;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let missing_pipe = format!(r"\\.\pipe\glowy-e2e-missing-{}-{nanos}", std::process::id());
+    let (code, out) = run_hook(&["--prompt-mode", "pipe", "--pipe", &missing_pipe], valid_payload());
+    assert_eq!(code, 0);
+    assert!(out.contains(r#""decision":"force_ask""#), "got: {out}");
+
+    let live_pipe = format!(r"\\.\pipe\glowy-e2e-live-{}-{nanos}", std::process::id());
+    let server_pipe = live_pipe.clone();
+    std::thread::spawn(move || {
+        let _ = glowy_ipc::serve_forever(&server_pipe, |req| {
+            if req.command == "git status" {
+                ApprovalDecision::Approve
+            } else {
+                ApprovalDecision::Deny {
+                    reason: "Blocked by test server".to_string(),
+                }
+            }
+        });
+    });
+
+    std::thread::sleep(Duration::from_millis(100));
+
+    let (code_ok, out_ok) = run_hook(&["--prompt-mode", "pipe", "--pipe", &live_pipe], valid_payload());
+    assert_eq!(code_ok, 0);
+    assert_eq!(out_ok, r#"{"decision":"allow"}"#);
+}

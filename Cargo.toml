@@ -3,7 +3,9 @@ resolver = "2"
 members = [
     "crates/protocol",
     "crates/adapter-antigravity",
+    "crates/ipc",
     "crates/hook",
+    "apps/glowy",
 ]
 
 [workspace.package]

@@ -17,10 +17,12 @@ pub enum AdapterKind {
     Antigravity,
 }
 
-/// How the hook obtains a decision in Milestone 1.
+/// How the hook obtains a decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptMode {
-    /// Interactive Windows console prompt (`CONIN$` / `CONOUT$` with `AllocConsole` fallback).
+    /// Local Windows Named Pipe to the running Glowy desktop app (default from Milestone 2).
+    Pipe,
+    /// Interactive Windows console prompt (Milestone 1 fallback / debug).
     Console,
     /// Simulates Glowy being closed/unreachable (always returns fallback decision).
     None,
@@ -35,6 +37,7 @@ pub struct HookConfig {
     pub fallback: FallbackMode,
     pub timeout: Duration,
     pub prompt_mode: PromptMode,
+    pub pipe_endpoint: Option<String>,
 }
 
 impl Default for HookConfig {
@@ -43,7 +46,8 @@ impl Default for HookConfig {
             adapter: AdapterKind::Antigravity,
             fallback: FallbackMode::ForceAsk,
             timeout: Duration::from_secs(110),
-            prompt_mode: PromptMode::Console,
+            prompt_mode: PromptMode::Pipe,
+            pipe_endpoint: None,
         }
     }
 }
@@ -103,11 +107,18 @@ where
                     .next()
                     .ok_or_else(|| "missing value for --prompt-mode".to_string())?;
                 match value.as_ref().to_ascii_lowercase().as_str() {
-                    "console" | "auto" => cfg.prompt_mode = PromptMode::Console,
+                    "pipe" | "auto" => cfg.prompt_mode = PromptMode::Pipe,
+                    "console" => cfg.prompt_mode = PromptMode::Console,
                     "none" => cfg.prompt_mode = PromptMode::None,
                     "hang" => cfg.prompt_mode = PromptMode::Hang,
                     other => return Err(format!("unsupported --prompt-mode value: {other}")),
                 }
+            }
+            "--pipe" => {
+                let value = iter
+                    .next()
+                    .ok_or_else(|| "missing value for --pipe".to_string())?;
+                cfg.pipe_endpoint = Some(value.as_ref().to_string());
             }
             other => return Err(format!("unknown argument: {other}")),
         }
@@ -156,6 +167,39 @@ pub fn format_output(decision: &ApprovalDecision, adapter: AdapterKind) -> Strin
 
 fn request_decision_with_timeout(request: ApprovalRequest, cfg: &HookConfig) -> ApprovalDecision {
     match cfg.prompt_mode {
+        PromptMode::Pipe => {
+            let endpoint = match cfg.pipe_endpoint.clone() {
+                Some(ep) => ep,
+                None => match glowy_ipc::default_endpoint() {
+                    Ok(ep) => ep,
+                    Err(err) => {
+                        return cfg
+                            .fallback
+                            .to_decision(format!("Glowy IPC endpoint error: {err}"));
+                    }
+                },
+            };
+
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let result = std::panic::catch_unwind(|| glowy_ipc::send_request(&endpoint, &request))
+                    .unwrap_or_else(|_| {
+                        Err(glowy_ipc::IpcError::Platform(
+                            "panic inside IPC client".to_string(),
+                        ))
+                    });
+                let _ = tx.send(result);
+            });
+
+            match rx.recv_timeout(cfg.timeout) {
+                Ok(Ok(decision)) => decision,
+                Ok(Err(err)) => cfg.fallback.to_decision(err.to_string()),
+                Err(_) => cfg.fallback.to_decision(format!(
+                    "Glowy approval timed out after {}s",
+                    cfg.timeout.as_secs()
+                )),
+            }
+        }
         PromptMode::None => cfg
             .fallback
             .to_decision("Glowy UI is not connected (prompt-mode=none)"),

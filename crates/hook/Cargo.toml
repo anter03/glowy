@@ -11,3 +11,4 @@ path = "src/main.rs"
 [dependencies]
 glowy-protocol = { path = "../protocol" }
 glowy-adapter-antigravity = { path = "../adapter-antigravity" }
+glowy-ipc = { path = "../ipc" }

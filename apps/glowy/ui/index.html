@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Glowy Gatekeeper</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="dot" id="status-dot"></span>
+          <span class="title">Glowy</span>
+        </div>
+        <span class="queue-badge" id="queue-badge">Idle</span>
+      </header>
+
+      <section id="empty-state" class="empty-state">
+        <p class="empty-title">Waiting for command requests...</p>
+        <p class="empty-sub">
+          When Antigravity wants to run a command, the full command and working
+          directory will appear here.
+        </p>
+      </section>
+
+      <section id="request-card" class="card hidden">
+        <div class="meta-row">
+          <span class="meta-pill" id="meta-agent"></span>
+          <span class="meta-session" id="meta-session"></span>
+        </div>
+
+        <div id="explanation-block" class="field hidden">
+          <label class="field-label">Summary</label>
+          <div class="plain-text" id="field-explanation"></div>
+        </div>
+
+        <div class="field">
+          <label class="field-label">Working Directory</label>
+          <pre class="code-box" id="field-working-dir"></pre>
+        </div>
+
+        <div class="field">
+          <label class="field-label">Command (Full)</label>
+          <pre class="code-box command-box" id="field-command"></pre>
+        </div>
+
+        <div class="actions">
+          <button id="btn-approve" class="btn btn-approve" type="button">Approve</button>
+          <button id="btn-session" class="btn btn-session" type="button">Approve for Session</button>
+          <button id="btn-deny" class="btn btn-deny" type="button">Deny</button>
+        </div>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
