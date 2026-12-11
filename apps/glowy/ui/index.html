@@ -7,59 +7,101 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <main class="shell">
+    <main id="card-shell" class="shell" data-state="idle">
+      <div id="working-shimmer" class="working-shimmer hidden" aria-hidden="true"></div>
+
       <header class="topbar">
         <div class="brand">
-          <span class="dot" id="status-dot"></span>
-          <span class="title">Glowy</span>
+          <span class="brand-glyph" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+              <path
+                d="M12 2.5C12 2.5 17.5 7.2 17.5 12.8C17.5 16.4 15.1 19 12 19C8.9 19 6.5 16.4 6.5 12.8C6.5 10.2 8 7.7 9.6 6C9.4 7.7 10.3 8.8 11.2 8.8C12.2 8.8 12.5 7.4 12 2.5Z"
+                fill="currentColor"
+              />
+              <circle cx="10.2" cy="13.4" r="1.1" fill="#181B22" />
+              <circle cx="13.8" cy="13.4" r="1.1" fill="#181B22" />
+            </svg>
+          </span>
+          <span id="brand-title" class="brand-title">Glowy &bull; Antigravity Gatekeeper</span>
         </div>
+
         <div class="topbar-right">
-          <span class="queue-badge" id="queue-badge">Idle</span>
-          <button id="btn-close" class="icon-btn" type="button" title="Hide card">&times;</button>
+          <span id="status-pill" class="status-pill">IDLE</span>
+          <button id="btn-close" class="icon-btn" type="button" title="Hide card" aria-label="Hide card">
+            &times;
+          </button>
         </div>
       </header>
 
-      <section id="empty-state" class="empty-state">
-        <p class="empty-title">No active requests</p>
-        <p class="empty-sub">
-          When Antigravity wants to run a command, the full command and working
+      <section id="status-view" class="status-view">
+        <div class="status-heading-row">
+          <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+          <h1 id="status-title" class="status-title">No active task</h1>
+        </div>
+        <p id="status-sub" class="status-sub">
+          When Antigravity wants to execute a command, the full command and working
           directory will appear here automatically.
         </p>
       </section>
 
-      <section id="request-card" class="card hidden">
-        <div class="meta-row">
-          <span class="meta-pill" id="meta-agent"></span>
-          <span class="meta-session" id="meta-session"></span>
+      <section id="request-view" class="request-view hidden">
+        <div class="alert-title-row">
+          <span class="alert-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+              <path
+                d="M10 2.5L18.2 16.8H1.8L10 2.5Z"
+                fill="#FBBF24"
+              />
+              <rect x="9.2" y="7.2" width="1.6" height="4.8" rx="0.8" fill="#181B22" />
+              <circle cx="10" cy="14.1" r="1" fill="#181B22" />
+            </svg>
+          </span>
+          <h1 class="alert-title">Command approval required</h1>
         </div>
 
-        <div id="explanation-block" class="field hidden">
-          <label class="field-label">Summary</label>
-          <div class="plain-text" id="field-explanation"></div>
-        </div>
+        <p id="explanation-block" class="explanation hidden">
+          <strong class="explanation-label">Summary: </strong>
+          <span id="field-explanation" class="explanation-body"></span>
+        </p>
 
-        <div class="field">
-          <label class="field-label">Working Directory</label>
-          <pre class="code-box" id="field-working-dir"></pre>
-        </div>
+        <div class="code-panel">
+          <button id="btn-copy" class="copy-btn" type="button" title="Copy command">Copy</button>
 
-        <div class="field">
-          <label class="field-label">Command (Full)</label>
-          <pre class="code-box command-box" id="field-command"></pre>
+          <div class="code-row">
+            <span class="row-icon dir-icon" aria-hidden="true">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
+                <path d="M1.5 3A1.5 1.5 0 0 1 3 1.5h3.38c.4 0 .78.16 1.06.44l.62.62c.14.14.33.22.53.22H13A1.5 1.5 0 0 1 14.5 4.28V12.5A1.5 1.5 0 0 1 13 14H3a1.5 1.5 0 0 1-1.5-1.5V3Z" />
+              </svg>
+            </span>
+            <span class="row-key">Directory:</span>
+            <span id="field-working-dir" class="row-value"></span>
+          </div>
+
+          <div class="code-row">
+            <span class="row-icon cmd-icon" aria-hidden="true">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
+                <path d="M9.3 1.2 3.5 8.6h4.2L6.7 14.8l5.8-7.4H8.3l1-6.2Z" />
+              </svg>
+            </span>
+            <span class="row-key">Command:</span>
+          </div>
+
+          <pre id="field-command" class="command-text"></pre>
         </div>
 
         <div class="actions">
-          <button id="btn-approve" class="btn btn-approve" type="button">
-            Approve <kbd>Alt+Y</kbd>
-          </button>
-          <button id="btn-session" class="btn btn-session" type="button">
-            Session <kbd>Alt+S</kbd>
-          </button>
-          <button id="btn-deny" class="btn btn-deny" type="button">
-            Deny <kbd>Alt+N</kbd>
-          </button>
+          <button id="btn-deny" class="btn btn-deny" type="button">Deny (Alt+N)</button>
+          <div class="actions-right">
+            <button id="btn-session" class="btn btn-session" type="button">This session (Alt+S)</button>
+            <button id="btn-approve" class="btn btn-approve" type="button">Approve (Alt+Y)</button>
+          </div>
         </div>
       </section>
+
+      <footer class="footer">
+        <span id="footer-hint" class="footer-hint">Press Alt+Y to approve, Alt+N to deny</span>
+        <span id="footer-meta" class="footer-meta"></span>
+      </footer>
     </main>
 
     <script src="app.js"></script>

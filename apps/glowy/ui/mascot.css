@@ -11,8 +11,8 @@ body {
 }
 
 .mascot-root {
-  width: 64px;
-  height: 64px;
+  width: 112px;
+  height: 112px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -24,16 +24,45 @@ body {
   cursor: grabbing;
 }
 
+.mascot-stage {
+  width: 108px;
+  height: 108px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mascot-sprite {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease, transform 160ms ease;
+}
+
+.mascot-sprite.active {
+  opacity: 1;
+}
+
+.mascot-root:hover .mascot-sprite.active {
+  transform: scale(1.05);
+}
+
+/* Fallback colored orb if an animated WebP asset is missing. */
 .mascot-orb {
-  width: 46px;
-  height: 46px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   transition: background-color 180ms ease, box-shadow 180ms ease, transform 160ms ease;
   border: 2px solid rgba(255, 255, 255, 0.35);
 }
 
-.mascot-root:hover .mascot-orb {
-  transform: scale(1.06);
+.mascot-orb.hidden {
+  display: none;
 }
 
 .mascot-orb[data-state="idle"] {
@@ -54,20 +83,9 @@ body {
 .mascot-orb[data-state="request"] {
   background-color: #ff6f59;
   box-shadow: 0 0 16px rgba(255, 111, 89, 0.8);
-  animation: request-pulse 1.2s ease-in-out infinite;
 }
 
 .mascot-orb[data-state="done"] {
   background-color: #34d399;
   box-shadow: 0 0 14px rgba(52, 211, 153, 0.65);
-}
-
-@keyframes request-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.08);
-  }
 }

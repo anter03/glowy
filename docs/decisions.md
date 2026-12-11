@@ -65,5 +65,18 @@ This document records the key architectural, security, and product decisions for
 - **Configurable `done` duration**: `done_hold_secs` in `%LOCALAPPDATA%\Glowy\config.json` defaults to **`2` seconds**, after which `done` transitions back to `idle` (setting `0` holds `done` until the next event or click).
 - **Inactivity watchdog**: Sessions stuck in `thinking` or `working` without events for 90 seconds automatically return to `idle` in case the agent exits abruptly without emitting `Stop`.
 
+## ADR-011: Animated Mascot Clips (Transparent WebP, 112×112 Window)
+- **Format**: 5 preloaded transparent animated WebP clips (`apps/glowy/ui/assets/{idle,thinking,working,request,done}.webp`, `224×224` px at 18 fps, seamless ping-pong loops, audio stripped) extracted from the magenta chroma-key reel (`assets-archive/v2-magenta-bg/source.mp4`) via `ffmpeg` RGB `colorkey` (`0xdb4693`, tightened to `0.09:0.04` on `request` to keep coral cheeks fully opaque).
+- **Archive**: Original videos and exported clips are preserved in `assets-archive/v1-dark-bg/` and `assets-archive/v2-magenta-bg/`.
+- **Component isolation**: Only `apps/glowy/ui/mascot-component.js` and `mascot.css` were updated; the component still accepts only the state name and falls back cleanly to the colored orb if an asset fails to load.
+- **Window size**: Increased `mascot` overlay from `64×64` (46px orb) to `112×112` (108px animated sprite) so expressions, thought cloud, and alert `!` remain crisp on Windows 11 HiDPI displays.
+
+## ADR-012: Glow Design System Approval Card (Dark Glass CSS)
+- **Visual language**: Adopted the Dark Glass palette (`--surface-card`, `--surface-code`, `16px` radius on transparent window, zenithal `1px` specular rim light, Fluent typography, coral glow primary CTA, unified monospace Directory + Command box with hover Copy button, and `prefers-reduced-motion` support).
+- **Deferred items kept out**: Native Win32 Mica/Acrylic (`DwmSetWindowAttribute`), Mute button/sounds, live logs/Stop button, and fixed right-side pointer triangle (incompatible with free dragging) remain excluded per project scope.
+- **Language**: UI labels remain in English for the public GitHub repository.
+
+
+
 
 

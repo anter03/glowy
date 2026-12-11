@@ -219,11 +219,11 @@ fn position_card_relative_to_mascot(app: &AppHandle) {
     let m_size = mascot
         .outer_size()
         .map(|s| s.width as i32)
-        .unwrap_or(64);
+        .unwrap_or(112);
     let (card_w, card_h) = card
         .outer_size()
         .map(|s| (s.width as i32, s.height as i32))
-        .unwrap_or((480, 380));
+        .unwrap_or((532, 396));
 
     let monitors = all_work_areas();
     let primary = primary_work_area();
@@ -247,7 +247,7 @@ fn reset_mascot_to_default(app: &AppHandle, config_path: &std::path::Path) {
     let m_size = mascot
         .outer_size()
         .map(|s| s.width as i32)
-        .unwrap_or(64);
+        .unwrap_or(112);
     let primary = primary_work_area();
     let (x, y) = default_mascot_position(primary, m_size, MASCOT_MARGIN_PX);
     let _ = mascot.set_position(PhysicalPosition::new(x, y));
@@ -270,7 +270,7 @@ fn restore_mascot_position(app: &AppHandle, config_path: &std::path::Path) {
     let m_size = mascot
         .outer_size()
         .map(|s| s.width as i32)
-        .unwrap_or(64);
+        .unwrap_or(112);
 
     let monitors = all_work_areas();
     let primary = primary_work_area();
