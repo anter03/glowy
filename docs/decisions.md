@@ -105,6 +105,11 @@ This document records the key architectural, security, and product decisions for
 - **Click Animations, Pokémon-style KO Easter Egg & Web Audio Cues (Milestone 8)**: Preserves 100% of existing 60 fps WebP sprites and CSS state animations untouched, layering an elastic click squish and a 4-rapid-click dizzy/KO SVG overlay (`× ×` eyes + orbiting stars in `Idle`/`Done`, immediately cancelled by real agent activity). Sound cues (`request`, `approve`, `deny`, `done`, `poke`) are synthesized via Web Audio API in `apps/glowy/ui/sound.js` (zero audio files, soft 35% default volume on `Request`, 1-click Mute in card header and right-click menu).
 - **Dedicated Settings Window (Milestone 9)**: Separated into a third borderless Dark Glass window (`settings`, `580×452`, hidden by default) with 4 sidebar sections (**General**, **Sounds**, **Appearance & Skins**, **Status**) and live config reload (`update_user_config` updates `SessionTracker` timeouts, audio settings, auto-start, and mascot window size `S/M/L` without restarting). Prepared `mascot_skin` in `UserConfig` and the Appearance skin grid for future mascot packs.
 
+## ADR-017: Deterministic Risk Highlighter, Blur Auto-Hide & Native System Tray (Milestones 10–11)
+- **Risk Highlighter (`apps/glowy/src/risk.rs`)**: Local rule-based classifier (zero AI, zero network, purely informational) flagging high-risk destructive/remote-exec/policy patterns (`HIGH RISK`) and medium-risk host/remote-publish operations (`CAUTION`) in the approval card via `textContent`.
+- **Control Center ergonomics**: Auto-hides `card` on `WindowEvent::Focused(false)` strictly when `pending_count == 0` (leaving active approval requests pinned), and binds `Esc` to hide the Control Center and Settings windows.
+- **Native System Tray (`tray-icon`)**: Uses Glowy's multi-size `.ico` in the Windows tray with left-click Control Center toggle, double-click mascot show/hide, and a tray menu (*Mostra / Nascondi mascotte*, *Apri Control Center*, *Impostazioni...*, *Silenzia / Riattiva suoni*, *Reimposta posizione*, *Esci*) so users can hide the floating mascot during screen sharing without stopping gatekeeper protection.
+
 
 
 

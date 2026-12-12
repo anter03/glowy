@@ -1,7 +1,8 @@
 # Glowy — Development Progress
 
 ## Current Milestone
-**Milestones 7–9 — Control Center, Click/KO Animations, Web Audio Cues & Dedicated Settings Window (ADR-016)** — *Completed*
+**Milestone 11 — Native Windows System Tray & Screen-Share Hide (ADR-017)** — *Completed*
+*(See `docs/roadmap.md` for upcoming Milestones 12–14.)*
 
 ## Environment Check
 - OS: Windows 11
@@ -37,7 +38,9 @@
 - [x] **Live Antigravity Integration Hardening (ADR-015)**: Opt-in hook diagnostics, `hooks.json` conflict detection, separate `thinking`/`working` watchdogs (`300s`/`1800s`), subagent `Stop` cleanup, and `5s` `Done` hold — *committed (`cced180`, `d61bddb`)*
 - [x] **Milestone 7**: Control Center in `card` (in-memory `Recent` history, `Alt+S` grant revocation, live timer, subtle hover tooltip)
 - [x] **Milestone 8**: Click squish, Pokémon-style KO Easter Egg overlay (preserving all existing 60 fps animations), and Web Audio API sound cues with 1-click Mute
-- [x] **Milestone 9**: Dedicated Dark Glass `settings` window with live config reload, mascot size (`S/M/L`), skin selector architecture, and read-only hook health status
+- [x] **Milestone 9**: Dedicated Dark Glass `settings` window with live config reload, mascot size (`S/M/L`), skin selector architecture, and read-only hook health status — *committed (`f6303d6`, `53ecf5b`)*
+- [x] **Milestone 10**: Deterministic local Risk Highlighter (`apps/glowy/src/risk.rs`), Control Center auto-hide on blur (only when no request is pending), `Esc` close shortcut, and `docs/roadmap.md`
+- [x] **Milestone 11**: Native Windows System Tray icon (`TrayIconBuilder`) with 1-click *Show/Hide Mascot* for screen sharing, Control Center, Settings, Mute, Reset position, and Quit
 
 ## Deferred
 - Live command logs

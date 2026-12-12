@@ -12,4 +12,4 @@ glowy-protocol = { path = "../../crates/protocol" }
 glowy-ipc = { path = "../../crates/ipc" }
 serde.workspace = true
 serde_json.workspace = true
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }

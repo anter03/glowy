@@ -554,6 +554,49 @@ body {
   color: #ffffff;
 }
 
+.risk-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  line-height: 16px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  color: #fde68a;
+}
+
+.risk-banner[data-level="high"] {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.48);
+  color: #fecaca;
+}
+
+.risk-level {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.22);
+  color: #fbbf24;
+}
+
+.risk-banner[data-level="high"] .risk-level {
+  background: rgba(239, 68, 68, 0.28);
+  color: #fca5a5;
+}
+
+.risk-tags {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .explanation {
   margin: 0 0 12px;
   font-size: 13.5px;

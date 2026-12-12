@@ -123,6 +123,11 @@
   btnClose.addEventListener("click", () => {
     invoke("hide_settings").catch((err) => console.error(err));
   });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      invoke("hide_settings").catch((err) => console.error(err));
+    }
+  });
 
   optAutostart.addEventListener("change", () => {
     savePatch({ autoStart: optAutostart.checked });

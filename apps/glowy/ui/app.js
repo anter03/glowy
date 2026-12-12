@@ -31,6 +31,9 @@
 
   const requestView = document.getElementById("request-view");
   const alertTitle = requestView.querySelector(".alert-title");
+  const riskBanner = document.getElementById("risk-banner");
+  const riskLevel = document.getElementById("risk-level");
+  const riskTags = document.getElementById("risk-tags");
   const explanationBlock = document.getElementById("explanation-block");
   const fieldExplanation = document.getElementById("field-explanation");
   const fieldWorkingDir = document.getElementById("field-working-dir");
@@ -357,6 +360,17 @@
     fieldWorkingDir.textContent = current.workingDir;
     fieldCommand.textContent = current.command;
 
+    if (current.risk && current.risk.tags && current.risk.tags.length > 0) {
+      const isHigh = current.risk.level === "high";
+      riskBanner.dataset.level = isHigh ? "high" : "medium";
+      riskLevel.textContent = isHigh ? "HIGH RISK" : "CAUTION";
+      riskTags.textContent = current.risk.tags.join(" \u2022 ");
+      riskBanner.classList.remove("hidden");
+    } else {
+      riskBanner.classList.add("hidden");
+      riskTags.textContent = "";
+    }
+
     if (current.explanation) {
       fieldExplanation.textContent = current.explanation;
       explanationBlock.classList.remove("hidden");
@@ -396,6 +410,11 @@
   btnDeny.addEventListener("click", () => sendDecision("deny"));
   btnClose.addEventListener("click", () => {
     invoke("hide_card").catch((err) => console.error("Failed to hide card:", err));
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && activeQueueId === null) {
+      invoke("hide_card").catch((err) => console.error("Failed to hide card:", err));
+    }
   });
   btnMute.addEventListener("click", async () => {
     try {

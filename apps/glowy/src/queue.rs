@@ -1,6 +1,7 @@
 //! FIFO approval queue supporting multiple concurrent agents and sessions,
 //! plus strict per-session command grants.
 
+use crate::risk::{assess_command_risk, RiskAssessment};
 use glowy_protocol::{ApprovalDecision, ApprovalRequest, SessionGrantKey};
 use serde::Serialize;
 use std::collections::{HashSet, VecDeque};
@@ -52,6 +53,7 @@ pub struct PendingRequestView {
     pub command: String,
     pub working_dir: String,
     pub explanation: Option<String>,
+    pub risk: Option<RiskAssessment>,
 }
 
 /// Snapshot pushed to the Tauri frontend whenever the queue changes.
@@ -207,6 +209,7 @@ impl ApprovalQueue {
             command: item.request.command.clone(),
             working_dir: item.request.working_dir.clone(),
             explanation: item.request.explanation.clone(),
+            risk: assess_command_risk(&item.request.command, item.request.bypass_sandbox),
         });
 
         QueueSnapshot {

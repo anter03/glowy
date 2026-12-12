@@ -8,6 +8,7 @@
 mod config;
 mod platform;
 mod queue;
+mod risk;
 mod state;
 
 use config::{default_config_path, load_config, save_config, SavedPosition, UserConfig};
@@ -28,6 +29,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WindowEvent};
 
 const EVENT_QUEUE_UPDATED: &str = "queue-updated";
@@ -414,10 +416,9 @@ fn start_mascot_drag(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-fn toggle_card(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+fn toggle_card_window(app: &AppHandle, state: &AppState) {
     let Some(card) = app.get_webview_window("card") else {
-        return Ok(());
+        return;
     };
     let visible = card.is_visible().unwrap_or(false);
     if visible {
@@ -431,15 +432,31 @@ fn toggle_card(app: AppHandle, state: State<'_, AppState>) -> Result<(), String>
             let tracker = state.tracker.lock().unwrap_or_else(|e| e.into_inner());
             tracker.effective_status(snapshot.pending_count)
         };
-        let cfg_payload = build_config_payload(&state);
+        let cfg_payload = build_config_payload(state);
         let _ = app.emit(EVENT_QUEUE_UPDATED, &snapshot);
         let _ = app.emit(EVENT_ACTIVITY_UPDATED, &activity);
         let _ = app.emit(EVENT_MASCOT_STATE, &status);
         let _ = app.emit(EVENT_CONFIG_UPDATED, &cfg_payload);
-        position_card_relative_to_mascot(&app);
+        position_card_relative_to_mascot(app);
         let _ = card.show();
         let _ = card.set_focus();
     }
+}
+
+fn toggle_mascot_visibility(app: &AppHandle) {
+    if let Some(mascot) = app.get_webview_window("mascot") {
+        if mascot.is_visible().unwrap_or(true) {
+            let _ = mascot.hide();
+        } else {
+            let _ = mascot.unminimize();
+            let _ = mascot.show();
+        }
+    }
+}
+
+#[tauri::command]
+fn toggle_card(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    toggle_card_window(&app, &state);
     Ok(())
 }
 
@@ -462,6 +479,9 @@ fn show_mascot_menu(app: AppHandle, state: State<'_, AppState>) -> Result<(), St
     let settings_item = MenuItemBuilder::with_id("open_settings", "Impostazioni...")
         .build(&app)
         .map_err(|e| e.to_string())?;
+    let hide_mascot_item = MenuItemBuilder::with_id("toggle_mascot", "Nascondi mascotte (tray)")
+        .build(&app)
+        .map_err(|e| e.to_string())?;
     let mute_item = CheckMenuItemBuilder::with_id("toggle_mute", "Silenzia suoni")
         .checked(is_muted)
         .build(&app)
@@ -478,6 +498,7 @@ fn show_mascot_menu(app: AppHandle, state: State<'_, AppState>) -> Result<(), St
         .map_err(|e| e.to_string())?;
     let menu = MenuBuilder::new(&app)
         .item(&settings_item)
+        .item(&hide_mascot_item)
         .separator()
         .item(&mute_item)
         .item(&autostart_item)
@@ -744,6 +765,13 @@ pub fn run() {
             show_mascot_menu,
         ])
         .on_menu_event(|app, event| match event.id().as_ref() {
+            "toggle_mascot" => {
+                toggle_mascot_visibility(app);
+            }
+            "toggle_card" => {
+                let state = app.state::<AppState>();
+                toggle_card_window(app, &state);
+            }
             "open_settings" => {
                 let state = app.state::<AppState>();
                 if let Some(settings) = app.get_webview_window("settings") {
@@ -848,12 +876,83 @@ pub fn run() {
             }
             restore_mascot_position(&handle, &config_path_for_setup);
 
+            // Native Windows System Tray icon (quick Show/Hide mascot for screen-sharing,
+            // Control Center, Settings, Mute, Reset position, Quit).
+            let tray_toggle_mascot =
+                MenuItemBuilder::with_id("toggle_mascot", "Mostra / Nascondi mascotte")
+                    .build(app)?;
+            let tray_toggle_card =
+                MenuItemBuilder::with_id("toggle_card", "Apri Control Center").build(app)?;
+            let tray_settings =
+                MenuItemBuilder::with_id("open_settings", "Impostazioni...").build(app)?;
+            let tray_mute =
+                MenuItemBuilder::with_id("toggle_mute", "Silenzia / Riattiva suoni").build(app)?;
+            let tray_reset =
+                MenuItemBuilder::with_id("reset_position", "Reimposta posizione").build(app)?;
+            let tray_quit = MenuItemBuilder::with_id("quit", "Esci").build(app)?;
+            let tray_menu = MenuBuilder::new(app)
+                .item(&tray_toggle_mascot)
+                .item(&tray_toggle_card)
+                .item(&tray_settings)
+                .separator()
+                .item(&tray_mute)
+                .item(&tray_reset)
+                .separator()
+                .item(&tray_quit)
+                .build()?;
+
+            let mut tray_builder = TrayIconBuilder::with_id("glowy-tray")
+                .tooltip("Glowy — AI Agent Gatekeeper")
+                .menu(&tray_menu)
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(|tray, event| match event {
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } => {
+                        let app = tray.app_handle();
+                        let state = app.state::<AppState>();
+                        toggle_card_window(app, &state);
+                    }
+                    TrayIconEvent::DoubleClick {
+                        button: MouseButton::Left,
+                        ..
+                    } => {
+                        let app = tray.app_handle();
+                        toggle_mascot_visibility(app);
+                    }
+                    _ => {}
+                });
+            if let Some(icon) = app.default_window_icon().cloned() {
+                tray_builder = tray_builder.icon(icon);
+            }
+            let _tray = tray_builder.build(app)?;
+
             if let Some(settings) = app.get_webview_window("settings") {
                 let settings_clone = settings.clone();
                 settings.on_window_event(move |event| {
                     if let WindowEvent::CloseRequested { api, .. } = event {
                         api.prevent_close();
                         let _ = settings_clone.hide();
+                    }
+                });
+            }
+
+            // Auto-hide the Control Center card on focus loss ONLY when no approval
+            // request is pending (active permission requests stay pinned on screen).
+            if let Some(card) = app.get_webview_window("card") {
+                let card_clone = card.clone();
+                let blur_queue = Arc::clone(&queue_for_setup);
+                card.on_window_event(move |event| {
+                    if let WindowEvent::Focused(false) = event {
+                        let has_pending = {
+                            let q = blur_queue.lock().unwrap_or_else(|e| e.into_inner());
+                            q.snapshot().pending_count > 0
+                        };
+                        if !has_pending {
+                            let _ = card_clone.hide();
+                        }
                     }
                 });
             }

@@ -36,7 +36,8 @@ Floats above the system clock by default, draggable across multi-monitor setups,
 - **Subtle hover feedback**: Soft glow & scale micro-feedback plus a live OS tooltip (`title`) on steady hover—no intrusive popups near the taskbar.
 - **Playful click interactions**: Elastic *squish & bounce* on click, instant `Done` dismissal when `done_hold_secs` is set to `0`, and a hidden **Pokémon-style KO Easter Egg** (`× ×` eyes + orbiting stars) on 4 rapid clicks in `Idle`/`Done` (immediately interrupted by real agent activity).
 
-### 2. Fail-Safe Gatekeeper & Request-Only Global Shortcuts
+### 2. Fail-Safe Gatekeeper, Risk Highlighter & Request-Only Global Shortcuts
+- **Deterministic Risk Highlighter**: Local rule-based classifier flags high-risk commands (`rm -rf`, `Remove-Item -Recurse/-Force`, `git push --force`, `git reset --hard`, `curl | sh`, `iwr | iex`, `Set-ExecutionPolicy`) with a red **HIGH RISK** banner and medium-risk commands (`BypassSandbox: true`, `git push`, package publish) with an amber **CAUTION** banner.
 - **Multi-session FIFO queue**: Requests from multiple conversations or future agents never overwrite each other; the Dark Glass card shows the agent, session ID, pending count, and an `[Outside Sandbox]` tag whenever `BypassSandbox: true` is requested.
 - **Global shortcuts** (registered via Win32 `RegisterHotKey` **only** while a request is pending so they never collide with your IDE):
   - `Alt+Y` — Approve command once
@@ -49,7 +50,8 @@ Clicking Glowy outside of an active approval request opens a compact Control Cen
 - **Live elapsed timer**: Shows how long the agent has been in `Working` or `Thinking` (e.g. `Working · 2m 14s`).
 - **Recent history tab**: In-memory circular log of the last **20** resolved commands (never written to disk for privacy), with outcome badges (`Approved`, `Session`, `Auto`, `Denied`, `Host`), timestamps, click-to-expand full command & directory, and a **Copy** button.
 - **Session Grants tab**: Lists all active `Alt+S` grants so you can **Revoke** any individual grant or **Revoke all** without restarting Glowy.
-- **Quick controls**: 1-click **Mute** toggle and **Settings** gear icon in the header.
+- **Quick controls**: 1-click **Mute** toggle and **Settings** gear icon in the header; auto-hides when clicking outside or pressing `Esc` (while active approval requests always stay pinned).
+- **Native Windows System Tray**: Left-click to toggle the Control Center, double-click or use *Mostra / Nascondi mascotte* to hide the floating mascot during screen sharing/calls while keeping gatekeeper protection active.
 
 ### 4. Synthesized Web Audio Cues
 - Soft, warm acoustic cues generated via the **Web Audio API** (`apps/glowy/ui/sound.js`)—zero external audio files, zero bloat, zero latency.
