@@ -65,12 +65,12 @@ This document records the key architectural, security, and product decisions for
 - **Configurable `done` duration**: `done_hold_secs` in `%LOCALAPPDATA%\Glowy\config.json` defaults to **`2` seconds**, after which `done` transitions back to `idle` (setting `0` holds `done` until the next event or click).
 - **Inactivity watchdog**: Sessions stuck in `thinking` or `working` without events for 90 seconds automatically return to `idle` in case the agent exits abruptly without emitting `Stop`.
 
-## ADR-011: Animated Mascot (2.5D Glossy Layered SVG, 60 fps)
-- **Decision**: Replaced chroma-keyed AI video clips with a single layered 2.5D glossy SVG flame-ghost mascot in `apps/glowy/ui/mascot-component.js` + `mascot.css` animated at native 60 fps via CSS keyframes, modeled directly after the original flame-ghost concept.
-- **Rationale**: Eliminates character inconsistency across states, chroma-key edge halos, loop jump artifacts, and ~1.5 MB raster payload, while delivering pixel-perfect transparency on both light and dark backgrounds and smooth 350ms color transitions across all 5 states (`idle`, `thinking`, `working`, `request`, `done`), plus `prefers-reduced-motion` support.
-- **Archive**: Earlier AI video experiments and WebP clips are preserved in `assets-archive/v1-dark-bg/` and `assets-archive/v2-magenta-bg/`.
+## ADR-011: Animated Mascot (Original Concept Art Sprites + 60 fps Organic Rig)
+- **Decision**: Extracted lossless `256×256` transparent WebP sprites directly from the original 2×2 painted flame-ghost concept sheet (`assets-archive/reference-concept.jpeg`) via `tools/extract_mascot_sprites.py` (2D quadratic background modeling + perimeter flood-fill + additive light unmixing for outer glow/stars, zero dark fringes on light or dark desktops), deriving the 5th `working` state via warm amber HSV shift, and animating them at native 60 fps in `apps/glowy/ui/mascot-component.js` + `mascot.css` with layered SVG micro-effects (rising motes, pulsing `...` thought cloud, swirling amber orbit, pulsing `!`, twinkling stars, and elastic recoil).
+- **Rationale**: Preserves 100% of the exact painted character look loved by the user while guaranteeing seamless zero-cut 60 fps motion, ~46 KB lossless assets, smooth 220ms state cross-fades, and `prefers-reduced-motion` support.
+- **Archive**: Earlier AI video experiments and reference art are preserved in `assets-archive/`.
 - **Build reliability**: Added `cargo:rerun-if-changed=ui` in `apps/glowy/build.rs` so Cargo always re-embeds frontend changes on `cargo run`.
-- **Window size**: `mascot` overlay remains `112×112` px (`108×108` SVG stage).
+- **Window size**: `mascot` overlay is `112×112` px (`108×108` stage).
 
 ## ADR-012: Glow Design System Approval Card (Dark Glass CSS)
 - **Visual language**: Adopted the Dark Glass palette (`--surface-card`, `--surface-code`, `16px` radius on transparent window, zenithal `1px` specular rim light, Fluent typography, coral glow primary CTA, unified monospace Directory + Command box with hover Copy button, and `prefers-reduced-motion` support).

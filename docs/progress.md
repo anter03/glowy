@@ -13,8 +13,9 @@
 - Tauri v2: `tauri 2.13.0` compiled natively via `cargo` (vanilla HTML/CSS/JS frontend, no `node_modules`)
 
 ## What Was Built in Milestone 5
-- Archived AI video experiments and WebP clips in `assets-archive/v1-dark-bg/` and `assets-archive/v2-magenta-bg/`.
-- Built a single consistent 2.5D glossy layered SVG flame-ghost mascot (`apps/glowy/ui/mascot-component.js` + `mascot.css`) with native 60 fps seamless animations for all 5 states (`idle`, `thinking`, `working`, `request`, `done`), smooth 350ms color/glow transitions, zero chroma-key halos, and `prefers-reduced-motion` support.
+- Archived reference concept art (`assets-archive/reference-concept.jpeg`) and earlier AI video experiments (`assets-archive/v1-dark-bg/`, `assets-archive/v2-magenta-bg/`).
+- Built reproducible sprite extraction script (`tools/extract_mascot_sprites.py`) producing pixel-clean lossless `256×256` transparent WebP sprites (~45 KB each, verified halo-free on both dark `#181B22` and light `#ECF0F6` backgrounds) directly from the original painted flame-ghost concept art.
+- Animated the original painted sprites at native 60 fps in `apps/glowy/ui/mascot-component.js` + `mascot.css` with smooth 220ms state cross-fades, organic floating/breathing/bounce physics, and layered SVG micro-effects (`...` thought bubble, working orbit, `!` alert badge, twinkling stars).
 - Added `cargo:rerun-if-changed=ui` in `apps/glowy/build.rs` so frontend updates always rebuild cleanly.
 - Resized `mascot` overlay window to `112×112` px (`apps/glowy/tauri.conf.json`).
 - Restyled the approval/status card (`apps/glowy/ui/index.html`, `styles.css`, `app.js`) with the Glow Design System (Dark Glass tokens, unified monospace Directory + Command panel with hover Copy button, semantic state glow pills, working shimmer bar, and `prefers-reduced-motion` support; English UI).

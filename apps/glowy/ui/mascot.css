@@ -27,278 +27,180 @@ body {
 .mascot-stage {
   width: 108px;
   height: 108px;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-
-  /* Default palette: Idle (Light Blue) */
-  --state-accent: #56ccf2;
-  --state-glow: rgba(86, 204, 242, 0.48);
-  --body-highlight: #d8f8ff;
-  --body-mid: #56ccf2;
-  --body-deep: #2596d4;
-  --body-rim: rgba(255, 255, 255, 0.55);
-  --cheek-color: #ff9eb5;
+  --state-glow: rgba(86, 204, 242, 0.38);
 }
 
 .mascot-stage[data-state="thinking"] {
-  --state-accent: #ffd166;
-  --state-glow: rgba(255, 209, 102, 0.52);
-  --body-highlight: #fff6cc;
-  --body-mid: #ffd166;
-  --body-deep: #e89b24;
-  --body-rim: rgba(255, 250, 224, 0.6);
-  --cheek-color: #ff8c5a;
+  --state-glow: rgba(255, 209, 102, 0.42);
 }
 
 .mascot-stage[data-state="working"] {
-  --state-accent: #f59e0b;
-  --state-glow: rgba(245, 158, 11, 0.58);
-  --body-highlight: #fef08a;
-  --body-mid: #f59e0b;
-  --body-deep: #d95a06;
-  --body-rim: rgba(254, 243, 199, 0.62);
-  --cheek-color: #ff7a45;
+  --state-glow: rgba(245, 158, 11, 0.48);
 }
 
 .mascot-stage[data-state="request"] {
-  --state-accent: #ff6b4a;
-  --state-glow: rgba(255, 107, 74, 0.62);
-  --body-highlight: #ffd4c4;
-  --body-mid: #ff6b4a;
-  --body-deep: #d9381e;
-  --body-rim: rgba(255, 232, 224, 0.62);
-  --cheek-color: #ff3b30;
+  --state-glow: rgba(255, 107, 74, 0.52);
 }
 
 .mascot-stage[data-state="done"] {
-  --state-accent: #34d399;
-  --state-glow: rgba(52, 211, 153, 0.55);
-  --body-highlight: #d1fae5;
-  --body-mid: #34d399;
-  --body-deep: #059669;
-  --body-rim: rgba(236, 253, 245, 0.62);
-  --cheek-color: #ff9eb5;
+  --state-glow: rgba(52, 211, 153, 0.46);
 }
 
-.glowy-svg {
+.mascot-rig {
+  width: 104px;
+  height: 104px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 50% 62%;
+  filter: drop-shadow(0 0 8px var(--state-glow));
+  transition: filter 320ms ease-in-out;
+}
+
+.mascot-root:hover .mascot-stage {
+  transform: scale(1.05);
+  transition: transform 160ms ease-out;
+}
+
+.mascot-sprite {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease-in-out;
+}
+
+.mascot-sprite.active {
+  opacity: 1;
+}
+
+/* Layered SVG micro-effects overlay */
+.mascot-vfx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   overflow: visible;
   pointer-events: none;
-  filter: drop-shadow(0 0 10px var(--state-glow));
-  transition: filter 350ms ease-in-out, transform 180ms ease-out;
 }
 
-.mascot-root:hover .glowy-svg {
-  transform: scale(1.05);
-}
-
-/* Smooth color transitions on SVG stops */
-.glowy-svg stop {
-  transition: stop-color 350ms ease-in-out;
-}
-
-/* --- Visibility of faces, hands, and accessories per state --- */
-.face,
-.hands,
-.acc {
+.vfx {
   opacity: 0;
-  transition: opacity 180ms ease;
+  transition: opacity 200ms ease-in-out;
 }
 
-.mascot-stage[data-state="idle"] .face-idle,
-.mascot-stage[data-state="idle"] .hands-idle,
-.mascot-stage[data-state="idle"] .acc-idle {
+.mascot-stage[data-state="idle"] .vfx-idle,
+.mascot-stage[data-state="thinking"] .vfx-thinking,
+.mascot-stage[data-state="working"] .vfx-working,
+.mascot-stage[data-state="request"] .vfx-request,
+.mascot-stage[data-state="done"] .vfx-done {
   opacity: 1;
 }
 
-.mascot-stage[data-state="thinking"] .face-thinking,
-.mascot-stage[data-state="thinking"] .hands-thinking,
-.mascot-stage[data-state="thinking"] .acc-thinking {
-  opacity: 1;
+/* --- 60 fps Seamless Organic State Motions (zero cuts, zero jump) --- */
+
+.mascot-stage[data-state="idle"] .mascot-rig {
+  animation: rig-idle 2.8s ease-in-out infinite;
 }
 
-.mascot-stage[data-state="working"] .face-working,
-.mascot-stage[data-state="working"] .hands-working,
-.mascot-stage[data-state="working"] .acc-working {
-  opacity: 1;
+.mascot-stage[data-state="idle"] .mote.m1 {
+  animation: mote-rise 3.4s ease-in-out infinite 0ms;
+}
+.mascot-stage[data-state="idle"] .mote.m2 {
+  animation: mote-rise 3.4s ease-in-out infinite 1600ms;
 }
 
-.mascot-stage[data-state="request"] .face-request,
-.mascot-stage[data-state="request"] .hands-raised,
-.mascot-stage[data-state="request"] .acc-request {
-  opacity: 1;
+.mascot-stage[data-state="thinking"] .mascot-rig {
+  animation: rig-thinking 2.5s ease-in-out infinite;
 }
 
-.mascot-stage[data-state="done"] .face-done,
-.mascot-stage[data-state="done"] .hands-raised,
-.mascot-stage[data-state="done"] .acc-done {
-  opacity: 1;
+.mascot-stage[data-state="thinking"] .tdot.td1 {
+  animation: dot-blink 1.2s ease-in-out infinite 0ms;
+}
+.mascot-stage[data-state="thinking"] .tdot.td2 {
+  animation: dot-blink 1.2s ease-in-out infinite 200ms;
+}
+.mascot-stage[data-state="thinking"] .tdot.td3 {
+  animation: dot-blink 1.2s ease-in-out infinite 400ms;
 }
 
-/* --- 60 fps Organic State Animations --- */
-
-.glowy-character {
-  transform-origin: 60px 62px;
+.mascot-stage[data-state="working"] .mascot-rig {
+  animation: rig-working 1.15s ease-in-out infinite;
 }
 
-.glowy-flame-tip {
-  transform-origin: 60px 38px;
+.mascot-stage[data-state="working"] .work-orbit {
+  animation: orbit-spin 1.1s linear infinite;
 }
 
-.glowy-tail {
-  transform-origin: 60px 86px;
+.mascot-stage[data-state="request"] .mascot-rig {
+  animation: rig-request 1.3s ease-in-out infinite;
 }
 
-.glowy-ground {
-  transform-origin: 60px 107px;
+.mascot-stage[data-state="request"] .req-bang {
+  transform-origin: 87px 19px;
+  animation: bang-pulse 1.05s ease-in-out infinite;
 }
 
-/* Idle: slow peaceful float + breathing + gentle flame sway + rising bubble */
-.mascot-stage[data-state="idle"] .glowy-character {
-  animation: idle-float 2.6s ease-in-out infinite;
+.mascot-stage[data-state="done"] .mascot-rig {
+  animation: rig-done 1.15s ease-in-out infinite;
 }
 
-.mascot-stage[data-state="idle"] .glowy-flame-tip {
-  animation: flame-sway-calm 2.2s ease-in-out infinite;
+.mascot-stage[data-state="done"] .dstar.ds1 {
+  transform-origin: 22px 30px;
+  animation: star-pop 1.1s ease-in-out infinite 0ms;
+}
+.mascot-stage[data-state="done"] .dstar.ds2 {
+  transform-origin: 96px 28px;
+  animation: star-pop 1.1s ease-in-out infinite 300ms;
 }
 
-.mascot-stage[data-state="idle"] .glowy-ground {
-  animation: ground-breathe 2.6s ease-in-out infinite;
+.mascot-stage.pop-enter {
+  animation: pop-recoil 400ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.mascot-stage[data-state="idle"] .acc-idle {
-  animation: bubble-rise 3.6s ease-in-out infinite;
-}
-
-/* Thinking: curious tilt + pulsing thought dots */
-.mascot-stage[data-state="thinking"] .glowy-character {
-  animation: thinking-hover 2.4s ease-in-out infinite;
-}
-
-.mascot-stage[data-state="thinking"] .glowy-flame-tip {
-  animation: flame-sway-calm 1.4s ease-in-out infinite;
-}
-
-.mascot-stage[data-state="thinking"] .think-dot.d1 {
-  animation: dot-pulse 1.2s ease-in-out infinite 0ms;
-}
-.mascot-stage[data-state="thinking"] .think-dot.d2 {
-  animation: dot-pulse 1.2s ease-in-out infinite 200ms;
-}
-.mascot-stage[data-state="thinking"] .think-dot.d3 {
-  animation: dot-pulse 1.2s ease-in-out infinite 400ms;
-}
-
-/* Working: energetic rhythmic hover + lively flame + swirling aura */
-.mascot-stage[data-state="working"] .glowy-character {
-  animation: working-bob 1.1s ease-in-out infinite;
-}
-
-.mascot-stage[data-state="working"] .glowy-flame-tip {
-  animation: flame-energetic 0.7s ease-in-out infinite;
-}
-
-.mascot-stage[data-state="working"] .work-ring {
-  animation: ring-spin 1.1s linear infinite;
-}
-
-/* Request: alert bob + pulsing (!) badge */
-.mascot-stage[data-state="request"] .glowy-character {
-  animation: request-alert 1.3s ease-in-out infinite;
-}
-
-.mascot-stage[data-state="request"] .alert-badge {
-  transform-origin: 60px 14px;
-  animation: alert-pulse 1.1s ease-in-out infinite;
-}
-
-.mascot-stage[data-state="request"] .alert-wave {
-  animation: wave-fade 1.1s ease-in-out infinite;
-}
-
-/* Done: joyful bounce + twinkling stars */
-.mascot-stage[data-state="done"] .glowy-character {
-  animation: done-bounce 1.2s ease-in-out infinite;
-}
-
-.mascot-stage[data-state="done"] .done-star.ds1 {
-  transform-origin: 24px 37px;
-  animation: star-twinkle 1.1s ease-in-out infinite 0ms;
-}
-.mascot-stage[data-state="done"] .done-star.ds2 {
-  transform-origin: 94px 35px;
-  animation: star-twinkle 1.1s ease-in-out infinite 250ms;
-}
-.mascot-stage[data-state="done"] .done-star.ds3 {
-  transform-origin: 84px 20px;
-  animation: star-twinkle 1.1s ease-in-out infinite 500ms;
-}
-
-/* Entry pop recoil */
-.mascot-stage.pop-enter .glowy-svg {
-  animation: entry-recoil 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-@keyframes idle-float {
+@keyframes rig-idle {
   0%,
   100% {
-    transform: translateY(0px) scale(0.99, 1.01);
+    transform: translateY(0px) scale(0.99, 1.01) rotate(-0.8deg);
   }
   50% {
-    transform: translateY(-4px) scale(1.015, 0.99);
+    transform: translateY(-4px) scale(1.015, 0.99) rotate(0.8deg);
   }
 }
 
-@keyframes ground-breathe {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 0.9;
-  }
-  50% {
-    transform: scale(0.84);
-    opacity: 0.6;
-  }
-}
-
-@keyframes flame-sway-calm {
-  0%,
-  100% {
-    transform: rotate(-4deg) scaleY(0.98);
-  }
-  50% {
-    transform: rotate(5deg) scaleY(1.05);
-  }
-}
-
-@keyframes bubble-rise {
+@keyframes mote-rise {
   0% {
-    transform: translateY(5px) scale(0.75);
+    transform: translateY(4px) scale(0.7);
     opacity: 0;
   }
-  25% {
-    opacity: 0.9;
-  }
-  80% {
-    opacity: 0.6;
+  30% {
+    opacity: 0.85;
   }
   100% {
-    transform: translateY(-9px) scale(1.05);
+    transform: translateY(-12px) scale(1.05);
     opacity: 0;
   }
 }
 
-@keyframes thinking-hover {
+@keyframes rig-thinking {
   0%,
   100% {
-    transform: translateY(-2px) rotate(-5deg);
+    transform: translateY(-1.5px) rotate(-3deg);
   }
   50% {
-    transform: translateY(-6px) rotate(-2deg);
+    transform: translateY(-5.5px) rotate(1.5deg);
   }
 }
 
-@keyframes dot-pulse {
+@keyframes dot-blink {
   0%,
   100% {
     opacity: 0.25;
@@ -308,88 +210,68 @@ body {
   }
 }
 
-@keyframes working-bob {
+@keyframes rig-working {
   0%,
   100% {
     transform: translateY(0px) scale(1.02, 0.98);
   }
   50% {
-    transform: translateY(-5px) scale(0.98, 1.04);
+    transform: translateY(-5px) scale(0.98, 1.035);
   }
 }
 
-@keyframes flame-energetic {
-  0%,
-  100% {
-    transform: rotate(-6deg) scaleY(1.02);
-  }
-  50% {
-    transform: rotate(7deg) scaleY(1.16);
-  }
-}
-
-@keyframes ring-spin {
+@keyframes orbit-spin {
   0% {
     stroke-dashoffset: 0;
   }
   100% {
-    stroke-dashoffset: -66;
+    stroke-dashoffset: -62;
   }
 }
 
-@keyframes request-alert {
+@keyframes rig-request {
   0%,
   100% {
     transform: translateY(0px) scale(1);
   }
   50% {
-    transform: translateY(-3.5px) scale(1.03);
+    transform: translateY(-3.5px) scale(1.035);
   }
 }
 
-@keyframes alert-pulse {
+@keyframes bang-pulse {
   0%,
   100% {
-    transform: translateY(0px) scale(1);
+    transform: translateY(0px) scale(0.96);
   }
   50% {
-    transform: translateY(-2.5px) scale(1.1);
+    transform: translateY(-2.5px) scale(1.12);
   }
 }
 
-@keyframes wave-fade {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-@keyframes done-bounce {
+@keyframes rig-done {
   0%,
   100% {
     transform: translateY(0px) scale(1.02, 0.97);
   }
   45% {
-    transform: translateY(-7px) scale(0.98, 1.04);
+    transform: translateY(-6.5px) scale(0.98, 1.04);
   }
 }
 
-@keyframes star-twinkle {
+@keyframes star-pop {
   0%,
   100% {
     transform: scale(0.75) rotate(0deg);
-    opacity: 0.55;
+    opacity: 0.5;
   }
   50% {
-    transform: scale(1.15) rotate(22deg);
+    transform: scale(1.18) rotate(20deg);
     opacity: 1;
   }
 }
 
-@keyframes entry-recoil {
+@keyframes pop-recoil {
   0% {
     transform: scale(0.86);
   }
@@ -401,17 +283,40 @@ body {
   }
 }
 
+/* Fallback colored orb if an asset fails to load */
+.mascot-orb {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background-color: #56ccf2;
+}
+
+.mascot-orb.hidden {
+  display: none;
+}
+
+.mascot-orb[data-state="thinking"] {
+  background-color: #ffd166;
+}
+.mascot-orb[data-state="working"] {
+  background-color: #f59e0b;
+}
+.mascot-orb[data-state="request"] {
+  background-color: #ff6b4a;
+}
+.mascot-orb[data-state="done"] {
+  background-color: #34d399;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .glowy-character,
-  .glowy-flame-tip,
-  .glowy-ground,
-  .acc-idle,
-  .think-dot,
-  .work-ring,
-  .alert-badge,
-  .alert-wave,
-  .done-star,
-  .glowy-svg {
+  .mascot-rig,
+  .mote,
+  .tdot,
+  .work-orbit,
+  .req-bang,
+  .dstar,
+  .mascot-stage {
     animation: none !important;
   }
 }
