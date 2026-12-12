@@ -4,10 +4,20 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const DEFAULT_DONE_HOLD_SECS: u64 = 2;
+pub const DEFAULT_DONE_HOLD_SECS: u64 = 5;
+pub const DEFAULT_THINKING_WATCHDOG_SECS: u64 = 300;
+pub const DEFAULT_WORKING_WATCHDOG_SECS: u64 = 1800;
 
 fn default_done_hold_secs() -> u64 {
     DEFAULT_DONE_HOLD_SECS
+}
+
+fn default_thinking_watchdog_secs() -> u64 {
+    DEFAULT_THINKING_WATCHDOG_SECS
+}
+
+fn default_working_watchdog_secs() -> u64 {
+    DEFAULT_WORKING_WATCHDOG_SECS
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,9 +30,17 @@ pub struct SavedPosition {
 pub struct UserConfig {
     pub mascot_position: Option<SavedPosition>,
     /// Seconds to stay in the green `done` state before returning to `idle`.
-    /// Default: 2. Set to 0 to keep `done` until the next event.
+    /// Default: 5. Set to 0 to keep `done` until the next event.
     #[serde(default = "default_done_hold_secs")]
     pub done_hold_secs: u64,
+    /// Inactivity timeout (seconds) before a stale `thinking` session resets to `idle`.
+    /// Default: 300 (5 min). Set to 0 to disable.
+    #[serde(default = "default_thinking_watchdog_secs")]
+    pub thinking_watchdog_secs: u64,
+    /// Inactivity timeout (seconds) before a `working` session (long build or background
+    /// task) resets to `idle`. Default: 1800 (30 min). Set to 0 to disable.
+    #[serde(default = "default_working_watchdog_secs")]
+    pub working_watchdog_secs: u64,
 }
 
 impl Default for UserConfig {
@@ -30,6 +48,8 @@ impl Default for UserConfig {
         Self {
             mascot_position: None,
             done_hold_secs: DEFAULT_DONE_HOLD_SECS,
+            thinking_watchdog_secs: DEFAULT_THINKING_WATCHDOG_SECS,
+            working_watchdog_secs: DEFAULT_WORKING_WATCHDOG_SECS,
         }
     }
 }
@@ -83,14 +103,18 @@ mod tests {
         let cfg = UserConfig {
             mascot_position: Some(SavedPosition { x: 1234, y: 567 }),
             done_hold_secs: 4,
+            thinking_watchdog_secs: 240,
+            working_watchdog_secs: 3600,
         };
         save_config(&path, &cfg).expect("save should succeed");
         assert_eq!(load_config(&path), cfg);
 
-        // Missing `done_hold_secs` in older config files must default to 2.
+        // Missing fields in older config files must fall back to current defaults.
         fs::write(&path, r#"{"mascot_position":{"x":10,"y":20}}"#).unwrap();
         let legacy = load_config(&path);
         assert_eq!(legacy.done_hold_secs, DEFAULT_DONE_HOLD_SECS);
+        assert_eq!(legacy.thinking_watchdog_secs, DEFAULT_THINKING_WATCHDOG_SECS);
+        assert_eq!(legacy.working_watchdog_secs, DEFAULT_WORKING_WATCHDOG_SECS);
 
         let _ = fs::remove_dir_all(&dir);
     }

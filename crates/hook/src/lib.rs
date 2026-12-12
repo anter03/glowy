@@ -6,12 +6,18 @@ use glowy_adapter_antigravity::{
     parse_pre_tool_use, parse_state_event, serialize_pre_tool_use_decision, HookEvent,
 };
 use glowy_protocol::{ApprovalDecision, ApprovalRequest, FallbackMode};
-use std::io::Read;
+use serde::Serialize;
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Maximum bytes accepted on stdin (1 MiB) to guard against oversized payloads.
 const MAX_STDIN_BYTES: u64 = 1024 * 1024;
+
+/// Maximum raw stdin characters stored in a single debug log entry (16 KiB).
+const MAX_LOG_STDIN_BYTES: usize = 16 * 1024;
 
 /// Supported agent adapters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +47,7 @@ pub struct HookConfig {
     pub timeout: Duration,
     pub prompt_mode: PromptMode,
     pub pipe_endpoint: Option<String>,
+    pub log_file: Option<PathBuf>,
 }
 
 impl Default for HookConfig {
@@ -52,8 +59,106 @@ impl Default for HookConfig {
             timeout: Duration::from_secs(110),
             prompt_mode: PromptMode::Pipe,
             pipe_endpoint: None,
+            log_file: None,
         }
     }
+}
+
+/// Context recorded for a single opt-in diagnostic JSONL log line.
+pub struct DebugLogContext<'a> {
+    pub event: &'a str,
+    pub cli_args: &'a [String],
+    pub raw_stdin: &'a str,
+    pub outcome: &'a str,
+    pub stdout_json: &'a str,
+    pub elapsed: Duration,
+}
+
+#[derive(Serialize)]
+struct DebugLogRecord<'a> {
+    ts_unix_ms: u128,
+    pid: u32,
+    event: &'a str,
+    cli_args: &'a [String],
+    stdin_len: usize,
+    stdin_truncated: bool,
+    raw_stdin: &'a str,
+    outcome: &'a str,
+    stdout_json: &'a str,
+    elapsed_ms: u128,
+}
+
+/// Resolves the active diagnostic log file path, if opt-in logging is enabled via:
+/// 1. `--log-file <path>` CLI flag,
+/// 2. `GLOWY_HOOK_LOG` environment variable (set to `0` or `false` to force-disable), or
+/// 3. `%LOCALAPPDATA%\Glowy\hook-debug.enabled` marker file (logs to `hook-debug.jsonl`).
+pub fn resolve_log_file(cfg: &HookConfig) -> Option<PathBuf> {
+    if let Some(ref path) = cfg.log_file {
+        return Some(path.clone());
+    }
+    if let Some(env_val) = std::env::var_os("GLOWY_HOOK_LOG") {
+        let s = env_val.to_string_lossy();
+        let trimmed = s.trim();
+        if trimmed.is_empty() || trimmed == "0" || trimmed.eq_ignore_ascii_case("false") {
+            return None;
+        }
+        return Some(PathBuf::from(trimmed));
+    }
+    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+        let glowy_dir = PathBuf::from(local_app_data).join("Glowy");
+        if glowy_dir.join("hook-debug.enabled").exists() {
+            return Some(glowy_dir.join("hook-debug.jsonl"));
+        }
+    }
+    None
+}
+
+/// Best-effort JSONL diagnostic logger. Never panics or fails the hook.
+pub fn append_debug_log(path: &Path, ctx: DebugLogContext<'_>) {
+    let ts_unix_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+
+    let (clipped_stdin, stdin_truncated) = truncate_utf8(ctx.raw_stdin, MAX_LOG_STDIN_BYTES);
+
+    let record = DebugLogRecord {
+        ts_unix_ms,
+        pid: std::process::id(),
+        event: ctx.event,
+        cli_args: ctx.cli_args,
+        stdin_len: ctx.raw_stdin.len(),
+        stdin_truncated,
+        raw_stdin: clipped_stdin,
+        outcome: ctx.outcome,
+        stdout_json: ctx.stdout_json,
+        elapsed_ms: ctx.elapsed.as_millis(),
+    };
+
+    let Ok(mut line) = serde_json::to_string(&record) else {
+        return;
+    };
+    line.push('\n');
+
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            let _ = fs::create_dir_all(parent);
+        }
+    }
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = file.write_all(line.as_bytes());
+    }
+}
+
+fn truncate_utf8(input: &str, max_bytes: usize) -> (&str, bool) {
+    if input.len() <= max_bytes {
+        return (input, false);
+    }
+    let mut end = max_bytes;
+    while end > 0 && !input.is_char_boundary(end) {
+        end -= 1;
+    }
+    (&input[..end], true)
 }
 
 /// Parses CLI arguments. Unknown flags return an error so the caller can fail safe.
@@ -130,6 +235,16 @@ where
                     .ok_or_else(|| "missing value for --pipe".to_string())?;
                 cfg.pipe_endpoint = Some(value.as_ref().to_string());
             }
+            "--log-file" => {
+                let value = iter
+                    .next()
+                    .ok_or_else(|| "missing value for --log-file".to_string())?;
+                let trimmed = value.as_ref().trim();
+                if trimmed.is_empty() {
+                    return Err("empty value for --log-file".to_string());
+                }
+                cfg.log_file = Some(PathBuf::from(trimmed));
+            }
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -156,41 +271,77 @@ pub fn read_bounded_stdin<R: Read>(reader: R) -> Result<String, String> {
 /// Always returns the adapter's safe ack JSON so a closed Glowy app never
 /// slows down or blocks the agent.
 pub fn handle_state_hook(raw_stdin: &str, cfg: &HookConfig) -> String {
-    if let Ok(event) = parse_state_event(raw_stdin, cfg.event) {
-        if cfg.prompt_mode == PromptMode::Pipe {
-            let endpoint = cfg
-                .pipe_endpoint
-                .clone()
-                .or_else(|| glowy_ipc::default_endpoint().ok());
-            if let Some(ep) = endpoint {
-                let (tx, rx) = mpsc::channel();
-                std::thread::spawn(move || {
-                    let _ = glowy_ipc::send_state_event(&ep, &event);
-                    let _ = tx.send(());
-                });
-                let _ = rx.recv_timeout(cfg.timeout.min(Duration::from_secs(2)));
-            }
+    handle_state_hook_with_trace(raw_stdin, cfg).0
+}
+
+/// Same as `handle_state_hook`, also returning a diagnostic outcome summary.
+pub fn handle_state_hook_with_trace(raw_stdin: &str, cfg: &HookConfig) -> (String, String) {
+    let ack = cfg.event.ack_stdout().to_string();
+    let event = match parse_state_event(raw_stdin, cfg.event) {
+        Ok(ev) => ev,
+        Err(err) => {
+            return (ack, format!("state_parse_err: {err}"));
         }
+    };
+
+    let summary = format!(
+        "state={:?},session={},detail={}",
+        event.state,
+        event.session_id,
+        event.detail.as_deref().unwrap_or("-")
+    );
+
+    if cfg.prompt_mode != PromptMode::Pipe {
+        return (ack, format!("{summary} -> skipped_ipc(mode={:?})", cfg.prompt_mode));
     }
-    cfg.event.ack_stdout().to_string()
+
+    let endpoint = match cfg
+        .pipe_endpoint
+        .clone()
+        .or_else(|| glowy_ipc::default_endpoint().ok())
+    {
+        Some(ep) => ep,
+        None => return (ack, format!("{summary} -> no_ipc_endpoint")),
+    };
+
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let res = glowy_ipc::send_state_event(&endpoint, &event);
+        let _ = tx.send(res);
+    });
+
+    let ipc_trace = match rx.recv_timeout(cfg.timeout.min(Duration::from_secs(2))) {
+        Ok(Ok(())) => "ipc_ok".to_string(),
+        Ok(Err(err)) => format!("ipc_err: {err}"),
+        Err(_) => "ipc_timeout".to_string(),
+    };
+
+    (ack, format!("{summary} -> {ipc_trace}"))
 }
 
 /// Evaluates a raw hook payload and returns a guaranteed-safe `ApprovalDecision`.
 ///
 /// This function never returns `ApprovalDecision::Approve` on any error path.
 pub fn handle_payload(raw_stdin: &str, cfg: &HookConfig) -> ApprovalDecision {
+    handle_payload_with_trace(raw_stdin, cfg).0
+}
+
+/// Same as `handle_payload`, also returning a diagnostic outcome summary.
+pub fn handle_payload_with_trace(raw_stdin: &str, cfg: &HookConfig) -> (ApprovalDecision, String) {
     let request = match cfg.adapter {
         AdapterKind::Antigravity => match parse_pre_tool_use(raw_stdin) {
             Ok(req) => req,
             Err(err) => {
-                return cfg
-                    .fallback
-                    .to_decision(format!("Glowy rejected invalid hook payload: {err}"));
+                let msg = format!("Glowy rejected invalid hook payload: {err}");
+                return (cfg.fallback.to_decision(msg.clone()), format!("parse_err: {err}"));
             }
         },
     };
 
-    request_decision_with_timeout(request, cfg)
+    let meta = format!("tool={},session={}", request.tool_name, request.session_id);
+    let decision = request_decision_with_timeout(request, cfg);
+    let trace = format!("{meta} -> {decision:?}");
+    (decision, trace)
 }
 
 /// Serializes the decision for the configured agent adapter.

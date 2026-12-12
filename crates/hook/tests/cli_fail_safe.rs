@@ -11,6 +11,7 @@ fn run_hook(args: &[&str], stdin_data: &str) -> (i32, String) {
     let bin = env!("CARGO_BIN_EXE_glowy-hook");
     let mut child = Command::new(bin)
         .args(args)
+        .env("GLOWY_HOOK_LOG", "0")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -156,4 +157,44 @@ fn pipe_mode_roundtrip_and_closed_app_fallback() {
     );
     assert_eq!(code_stop, 0);
     assert_eq!(out_stop, r#"{"decision":"stop"}"#);
+}
+
+#[test]
+fn opt_in_debug_log_writes_jsonl_only_when_requested() {
+    let dir = std::env::temp_dir().join(format!("glowy-hook-log-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let log_path = dir.join("hook-debug.jsonl");
+    let log_str = log_path.to_str().unwrap();
+
+    // Without `--log-file`, no log directory or file is created.
+    let (code0, _) = run_hook(&["--prompt-mode", "none"], valid_payload());
+    assert_eq!(code0, 0);
+    assert!(!log_path.exists());
+
+    // With `--log-file`, both PreToolUse and Stop append valid JSONL entries.
+    let (code1, out1) = run_hook(
+        &["--prompt-mode", "none", "--log-file", log_str],
+        valid_payload(),
+    );
+    assert_eq!(code1, 0);
+    assert!(out1.contains(r#""decision":"force_ask""#));
+
+    let stop_payload =
+        r#"{"conversationId":"conv-e2e-1","hookEventName":"Stop","terminationReason":"NO_TOOL_CALL","fullyIdle":true}"#;
+    let (code2, out2) = run_hook(
+        &["--event", "Stop", "--prompt-mode", "none", "--log-file", log_str],
+        stop_payload,
+    );
+    assert_eq!(code2, 0);
+    assert_eq!(out2, r#"{"decision":"stop"}"#);
+
+    let contents = std::fs::read_to_string(&log_path).expect("log file should exist");
+    let lines: Vec<&str> = contents.lines().collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].contains(r#""event":"PreToolUse""#));
+    assert!(lines[0].contains(r#""tool=run_command"#));
+    assert!(lines[1].contains(r#""event":"Stop""#));
+    assert!(lines[1].contains(r#""state=Done"#));
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

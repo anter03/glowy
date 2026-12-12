@@ -15,6 +15,7 @@ param(
     [string]$Matcher = "run_command",
     [ValidateSet("force-ask", "deny")]
     [string]$Fallback = "force-ask",
+    [switch]$DisableConflictingHooks,
     [switch]$AutoStart,
     [switch]$NoShortcut
 )
@@ -58,15 +59,42 @@ $bins = Resolve-BinarySource -ScriptDir $scriptDir
 $binDir = Join-Path $InstallDir "bin"
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
 
-# Stop a running glowy.exe instance if it is currently locking the target binary.
+function Copy-FileWithRetry {
+    param(
+        [string]$Source,
+        [string]$Destination,
+        [int]$MaxAttempts = 10,
+        [int]$DelayMs = 200
+    )
+    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+        try {
+            Copy-Item -Force $Source $Destination
+            return
+        } catch [System.IO.IOException] {
+            if ($attempt -eq $MaxAttempts) {
+                throw
+            }
+            Start-Sleep -Milliseconds $DelayMs
+        }
+    }
+}
+
+# Stop a running glowy.exe instance if it is currently locking the target binary,
+# wait for Windows to release the file handle, and remember to relaunch it afterward.
 $targetGlowy = Join-Path $binDir "glowy.exe"
 $targetHook = Join-Path $binDir "glowy-hook.exe"
-Get-Process -Name "glowy" -ErrorAction SilentlyContinue | Where-Object {
-    try { $_.Path -eq $targetGlowy } catch { $false }
-} | Stop-Process -Force -ErrorAction SilentlyContinue
+$runningGlowy = @(Get-Process -Name "glowy" -ErrorAction SilentlyContinue | Where-Object {
+    try { $_.Path -ieq $targetGlowy } catch { $false }
+})
+$wasRunning = $runningGlowy.Count -gt 0
+if ($wasRunning) {
+    $runningGlowy | Stop-Process -Force -ErrorAction SilentlyContinue
+    $runningGlowy | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 250
+}
 
-Copy-Item -Force $bins.Glowy $targetGlowy
-Copy-Item -Force $bins.Hook $targetHook
+Copy-FileWithRetry -Source $bins.Glowy -Destination $targetGlowy
+Copy-FileWithRetry -Source $bins.Hook -Destination $targetHook
 
 # Build the Antigravity hook group pointing to the fixed per-user hook binary.
 $quotedHook = "`"$targetHook`""
@@ -119,14 +147,40 @@ $glowyHookGroup = [ordered]@{
     )
 }
 
-# Safely merge into existing hooks.json without touching unrelated hooks.
+# Safely merge into existing hooks.json without touching unrelated hooks,
+# while detecting other active PreToolUse gatekeepers (e.g. coucou) that would
+# otherwise return `ask`/`force_ask` and trigger duplicate Antigravity prompts.
 $rootMap = [ordered]@{}
+$conflictingHooks = @()
 if (Test-Path $HooksPath) {
     $raw = [System.IO.File]::ReadAllText($HooksPath, [System.Text.Encoding]::UTF8).Trim()
     if ($raw.Length -gt 0) {
         $parsed = $raw | ConvertFrom-Json
         foreach ($prop in $parsed.PSObject.Properties) {
-            $rootMap[$prop.Name] = $prop.Value
+            $hookName = $prop.Name
+            $hookVal = $prop.Value
+            if ($hookName -ne "glowy-gatekeeper" -and $null -ne $hookVal) {
+                $isEnabled = $true
+                if ($hookVal.PSObject.Properties.Name -contains "enabled") {
+                    $isEnabled = [bool]$hookVal.enabled
+                }
+                $hasPreToolUse = ($hookVal.PSObject.Properties.Name -contains "PreToolUse") -and ($null -ne $hookVal.PreToolUse)
+                if ($isEnabled -and $hasPreToolUse) {
+                    if ($DisableConflictingHooks) {
+                        if ($hookVal.PSObject.Properties.Name -contains "enabled") {
+                            $hookVal.enabled = $false
+                        } else {
+                            $rebuilt = [ordered]@{ enabled = $false }
+                            foreach ($sub in $hookVal.PSObject.Properties) {
+                                $rebuilt[$sub.Name] = $sub.Value
+                            }
+                            $hookVal = [pscustomobject]$rebuilt
+                        }
+                    }
+                    $conflictingHooks += $hookName
+                }
+            }
+            $rootMap[$hookName] = $hookVal
         }
     }
 }
@@ -134,6 +188,15 @@ $rootMap["glowy-gatekeeper"] = $glowyHookGroup
 
 $jsonOut = ($rootMap | ConvertTo-Json -Depth 10) + "`n"
 Write-Utf8NoBom -Path $HooksPath -Content $jsonOut
+
+if ($conflictingHooks.Count -gt 0) {
+    $joined = $conflictingHooks -join ", "
+    if ($DisableConflictingHooks) {
+        Write-Host "Disabled conflicting PreToolUse hook group(s) in hooks.json: $joined"
+    } else {
+        Write-Warning "Detected other active PreToolUse hook group(s) in ${HooksPath}: $joined. Antigravity runs all active PreToolUse hooks sequentially; if another gatekeeper (such as coucou) is closed and returns 'ask', Antigravity will show a duplicate permission prompt after you approve in Glowy. Re-run with -DisableConflictingHooks to set 'enabled: false' on them."
+    }
+}
 
 # Optional Start Menu shortcut (per-user, no admin, no auto-start).
 if (-not $NoShortcut) {
@@ -171,12 +234,23 @@ if ($AutoStart) {
     }
 }
 
+if ($wasRunning) {
+    Start-Process -FilePath $targetGlowy -WorkingDirectory $binDir
+}
+
 Write-Host ""
 Write-Host "Glowy installed successfully (per-user, no admin rights required)."
 Write-Host "  Binaries : $binDir"
 Write-Host "  Hooks    : $HooksPath (PreToolUse matcher: $Matcher)"
 Write-Host "  AutoStart: $(if ($AutoStart) { 'Enabled' } else { 'Disabled (toggle via right-click menu)' })"
+if ($wasRunning) {
+    Write-Host "  Status   : Glowy restarted automatically."
+}
 Write-Host ""
 Write-Host "Next steps:"
-Write-Host "  1. Launch Glowy from the Start Menu or run: `"$targetGlowy`""
-Write-Host "  2. Open a NEW Antigravity conversation to activate the hooks."
+if (-not $wasRunning) {
+    Write-Host "  1. Launch Glowy from the Start Menu or run: `"$targetGlowy`""
+    Write-Host "  2. Open a NEW Antigravity conversation to activate the hooks."
+} else {
+    Write-Host "  1. Open a NEW Antigravity conversation to activate the updated hooks."
+}

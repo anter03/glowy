@@ -7,11 +7,13 @@
 
 use glowy_adapter_antigravity::HookEvent;
 use glowy_hook::{
-    format_output, handle_payload, handle_state_hook, parse_args, read_bounded_stdin, AdapterKind,
+    append_debug_log, format_output, handle_payload_with_trace, handle_state_hook_with_trace,
+    parse_args, read_bounded_stdin, resolve_log_file, AdapterKind, DebugLogContext, HookConfig,
 };
 use glowy_protocol::FallbackMode;
 use std::io::{self, Write};
 use std::panic;
+use std::time::Instant;
 
 fn main() {
     // Suppress default panic output so nothing corrupts stdout/stderr unexpectedly.
@@ -33,30 +35,81 @@ fn main() {
 }
 
 fn run_hook() -> String {
-    let cfg = match parse_args(std::env::args()) {
+    let started = Instant::now();
+    let raw_args: Vec<String> = std::env::args().collect();
+
+    let cfg = match parse_args(&raw_args) {
         Ok(cfg) => cfg,
         Err(err) => {
             let decision =
                 FallbackMode::ForceAsk.to_decision(format!("Glowy hook invalid arguments: {err}"));
-            return format_output(&decision, AdapterKind::Antigravity);
+            let out = format_output(&decision, AdapterKind::Antigravity);
+            if let Some(log_path) = resolve_log_file(&HookConfig::default()) {
+                append_debug_log(
+                    &log_path,
+                    DebugLogContext {
+                        event: "arg_error",
+                        cli_args: &raw_args,
+                        raw_stdin: "",
+                        outcome: &format!("parse_args_err: {err}"),
+                        stdout_json: &out,
+                        elapsed: started.elapsed(),
+                    },
+                );
+            }
+            return out;
         }
     };
+
+    let log_path = resolve_log_file(&cfg);
+    let event_label = format!("{:?}", cfg.event);
 
     let raw_stdin = match read_bounded_stdin(io::stdin().lock()) {
         Ok(raw) => raw,
         Err(err) => {
-            if cfg.event != HookEvent::PreToolUse {
-                return cfg.event.ack_stdout().to_string();
+            let out = if cfg.event != HookEvent::PreToolUse {
+                cfg.event.ack_stdout().to_string()
+            } else {
+                let decision = cfg.fallback.to_decision(err.clone());
+                format_output(&decision, cfg.adapter)
+            };
+            if let Some(ref path) = log_path {
+                append_debug_log(
+                    path,
+                    DebugLogContext {
+                        event: &event_label,
+                        cli_args: &raw_args,
+                        raw_stdin: "",
+                        outcome: &format!("stdin_read_err: {err}"),
+                        stdout_json: &out,
+                        elapsed: started.elapsed(),
+                    },
+                );
             }
-            let decision = cfg.fallback.to_decision(err);
-            return format_output(&decision, cfg.adapter);
+            return out;
         }
     };
 
-    if cfg.event != HookEvent::PreToolUse {
-        return handle_state_hook(&raw_stdin, &cfg);
+    let (out, outcome) = if cfg.event != HookEvent::PreToolUse {
+        handle_state_hook_with_trace(&raw_stdin, &cfg)
+    } else {
+        let (decision, trace) = handle_payload_with_trace(&raw_stdin, &cfg);
+        (format_output(&decision, cfg.adapter), trace)
+    };
+
+    if let Some(ref path) = log_path {
+        append_debug_log(
+            path,
+            DebugLogContext {
+                event: &event_label,
+                cli_args: &raw_args,
+                raw_stdin: &raw_stdin,
+                outcome: &outcome,
+                stdout_json: &out,
+                elapsed: started.elapsed(),
+            },
+        );
     }
 
-    let decision = handle_payload(&raw_stdin, &cfg);
-    format_output(&decision, cfg.adapter)
+    out
 }

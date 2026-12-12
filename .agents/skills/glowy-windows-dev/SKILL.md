@@ -24,6 +24,7 @@ cmd /c '"C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxil
 - Under restricted tokens / Windows AppContainer (such as sandboxed test runs), `CreateNamedPipeW` must also include the current token's `TokenRestrictedSids` and `TokenAppContainerSid` (when present) or client `OpenOptions::open` fails with `os error 5`. On normal desktop tokens these extra SIDs are absent.
 
 ## 3. Testing Antigravity Hooks Live
+- `.agents/hooks.json` uses the distinct hook group name `"glowy-workspace-dev"` (never `"glowy-gatekeeper"`, because Antigravity merges same-named hook groups across workspace and global `~/.gemini/config/hooks.json`, which would cause global `"enabled": true` to activate workspace debug handlers and run `glowy-hook` twice).
 - `.agents/hooks.json` runs `command` via `cmd /c` with working directory `.agents\`, so relative binary paths start with `..\target\debug\glowy-hook.exe`.
 - Antigravity discovers `.agents/hooks.json` at session start; open a **new conversation** after enabling `"enabled": true` to test live.
 - Reset `"enabled": false` when resuming normal development.

@@ -108,6 +108,8 @@ struct LifecycleInput {
     #[serde(default)]
     conversation_id: String,
     #[serde(default)]
+    root_conversation_id: Option<String>,
+    #[serde(default)]
     hook_event_name: Option<String>,
     #[serde(default)]
     termination_reason: Option<String>,
@@ -133,6 +135,13 @@ pub fn parse_state_event(raw_json: &str, expected: HookEvent) -> Result<StateEve
     } else {
         input.conversation_id.trim().to_string()
     };
+
+    let is_subagent = input
+        .root_conversation_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|root| !root.is_empty())
+        .is_some_and(|root| root != session_id);
 
     let effective_event = match input.hook_event_name.as_deref() {
         Some("SessionStart") => HookEvent::SessionStart,
@@ -168,6 +177,8 @@ pub fn parse_state_event(raw_json: &str, expected: HookEvent) -> Result<StateEve
                     MascotState::Working,
                     Some("Background task still running...".to_string()),
                 )
+            } else if is_subagent {
+                (MascotState::Idle, Some("Subagent completed".to_string()))
             } else {
                 (MascotState::Done, Some("Task completed".to_string()))
             }
@@ -228,7 +239,7 @@ pub fn parse_pre_tool_use(raw_json: &str) -> Result<ApprovalRequest, AdapterErro
         &input.workspace_paths,
     ) {
         Some(dir) => dir,
-        None if is_run_command => return Err(AdapterError::MissingWorkingDir),
+        None if is_run_command => "(unspecified)".to_string(),
         None => "(workspace)".to_string(),
     };
 
@@ -394,7 +405,8 @@ mod tests {
             "conversationId": "c1",
             "toolCall": { "name": "run_command", "args": { "CommandLine": "dir" } }
         }"#;
-        assert_eq!(parse_pre_tool_use(missing_cwd), Err(AdapterError::MissingWorkingDir));
+        let req_no_cwd = parse_pre_tool_use(missing_cwd).expect("workspace-less chat should still route to Glowy");
+        assert_eq!(req_no_cwd.working_dir, "(unspecified)");
 
         let missing_conv = r#"{
             "conversationId": "",
@@ -453,6 +465,22 @@ mod tests {
 
         let stop_bg = r#"{"conversationId":"c1","hookEventName":"Stop","terminationReason":"NO_TOOL_CALL","fullyIdle":false}"#;
         let ev = parse_state_event(stop_bg, HookEvent::Stop).unwrap();
+        assert_eq!(ev.state, MascotState::Working);
+
+        // Top-level conversation (`rootConversationId == conversationId`) -> Done.
+        let stop_root = r#"{"conversationId":"c1","rootConversationId":"c1","hookEventName":"Stop","terminationReason":"NO_TOOL_CALL","fullyIdle":true}"#;
+        let ev = parse_state_event(stop_root, HookEvent::Stop).unwrap();
+        assert_eq!(ev.state, MascotState::Done);
+
+        // Subagent completion (`rootConversationId != conversationId`) -> Idle so helper subagents
+        // clean up their session entry without triggering a premature green Done mid-turn.
+        let stop_subagent = r#"{"conversationId":"sub-1","rootConversationId":"c1","hookEventName":"Stop","terminationReason":"NO_TOOL_CALL","fullyIdle":true}"#;
+        let ev = parse_state_event(stop_subagent, HookEvent::Stop).unwrap();
+        assert_eq!(ev.state, MascotState::Idle);
+
+        // Subagent waiting on background task still reports Working.
+        let stop_subagent_bg = r#"{"conversationId":"sub-1","rootConversationId":"c1","hookEventName":"Stop","terminationReason":"NO_TOOL_CALL","fullyIdle":false}"#;
+        let ev = parse_state_event(stop_subagent_bg, HookEvent::Stop).unwrap();
         assert_eq!(ev.state, MascotState::Working);
     }
 

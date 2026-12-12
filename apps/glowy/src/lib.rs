@@ -371,7 +371,11 @@ pub fn run() {
     let initial_cfg = load_config(&config_path);
 
     let queue = Arc::new(Mutex::new(ApprovalQueue::default()));
-    let tracker = Arc::new(Mutex::new(SessionTracker::new(initial_cfg.done_hold_secs)));
+    let tracker = Arc::new(Mutex::new(SessionTracker::with_watchdogs(
+        initial_cfg.done_hold_secs,
+        initial_cfg.thinking_watchdog_secs,
+        initial_cfg.working_watchdog_secs,
+    )));
     let save_tx = start_debounced_config_saver(config_path.clone());
 
     let queue_for_setup = Arc::clone(&queue);
