@@ -77,6 +77,12 @@ This document records the key architectural, security, and product decisions for
 - **Deferred items kept out**: Native Win32 Mica/Acrylic (`DwmSetWindowAttribute`), Mute button/sounds, live logs/Stop button, and fixed right-side pointer triangle (incompatible with free dragging) remain excluded per project scope.
 - **Language**: UI labels remain in English for the public GitHub repository.
 
+## ADR-013: Per-User Windows Installation, Packaging & GitHub Actions Releases
+- **Per-user install (`scripts/install-windows.ps1`)**: Installs `glowy.exe` and `glowy-hook.exe` into `%LOCALAPPDATA%\Glowy\bin\` without administrator rights, works identically from a source build (`target\release\`) or a portable GitHub Release zip (so it runs on restricted work PCs without Rust installed), safely merges only `"glowy-gatekeeper"` into `%USERPROFILE%\.gemini\config\hooks.json` in UTF-8 without BOM, and leaves Windows auto-start disabled by default.
+- **Clean uninstall (`scripts/uninstall-windows.ps1`)**: Removes only `"glowy-gatekeeper"` from `hooks.json`, deletes the Start Menu shortcut and `bin\`, and preserves `config.json` unless `-RemoveConfig` is passed.
+- **CI/CD**: `.github/workflows/ci.yml` runs `cargo test --workspace` and release builds on `windows-latest`; `.github/workflows/release.yml` packages `glowy-<tag>-windows-x64.zip` + `SHA256SUMS.txt` and publishes a GitHub Release on `v*.*.*` tags.
+
+
 
 
 

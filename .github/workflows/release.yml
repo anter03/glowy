@@ -1,0 +1,66 @@
+name: Release Windows
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run workspace tests
+        run: cargo test --workspace
+
+      - name: Build release binaries
+        run: cargo build --workspace --release
+
+      - name: Package portable Windows per-user zip
+        shell: pwsh
+        run: |
+          $tag = if ("${{ inputs.tag }}") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $pkgName = "glowy-$tag-windows-x64"
+          $stage = Join-Path $PWD "dist\$pkgName"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+
+          Copy-Item "target\release\glowy.exe" $stage
+          Copy-Item "target\release\glowy-hook.exe" $stage
+          Copy-Item "scripts\install-windows.ps1" $stage
+          Copy-Item "scripts\uninstall-windows.ps1" $stage
+          Copy-Item "README.md" $stage
+          Copy-Item "LICENSE" $stage
+
+          $zipPath = Join-Path $PWD "dist\$pkgName.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -Force
+
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $pkgName.zip" | Set-Content -Path (Join-Path $PWD "dist\SHA256SUMS.txt") -Encoding ASCII
+
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "ZIP_PATH=$zipPath" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$env:RELEASE_TAG" `
+            "$env:ZIP_PATH" `
+            "dist\SHA256SUMS.txt" `
+            --title "Glowy $env:RELEASE_TAG" `
+            --generate-notes

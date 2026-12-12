@@ -1,0 +1,129 @@
+# Glowy
+
+A lightweight, always-on-top desktop gatekeeper mascot for AI coding agents on **Windows 11**, built with **Tauri v2 (Rust)** and zero frontend frameworks.
+
+When **Antigravity** wants to run a shell command, Glowy wakes up, displays the **full command and working directory as plain text**, and lets you approve, approve for the current session, or deny it—without ever auto-approving on error.
+
+---
+
+## What Glowy Does
+
+- **Always-visible animated mascot**: Floats above the system clock by default, draggable anywhere across multi-monitor setups, remembers its position, and automatically resets to default if it ever ends up off-screen.
+- **5 live agent states**:
+  - **Idle** (light blue): No active task.
+  - **Thinking** (warm yellow): Agent is reasoning (`PreInvocation` / `PostToolUse`).
+  - **Working** (amber): Approved command is running.
+  - **Request** (coral): Command approval required—the Dark Glass card opens automatically toward the inside of the screen.
+  - **Done** (emerald green): Turn completed (`Stop`), returning automatically to Idle after a configurable hold time (default `2s`).
+- **Multi-session FIFO queue**: Requests from multiple conversations or future agents never overwrite each other; the card shows the source agent, session ID, and pending count.
+- **Global shortcuts (request-only)**:
+  - `Alt+Y` — Approve command once
+  - `Alt+S` — Approve for this session (**strictly** matched on the exact tuple: agent + conversation + identical command + identical working directory)
+  - `Alt+N` — Deny command
+  - Shortcuts are registered via Win32 `RegisterHotKey` **only** while a request is pending and immediately unregistered afterward so they never collide with your IDE.
+- **Right-click menu**: *Reimposta posizione* (Reset position) and *Esci* (Quit).
+
+---
+
+## Security & Fail-Safe Guarantees
+
+Antigravity's user/workspace `hooks.json` hooks **fail open** on crashes, non-zero exits, invalid JSON, or hook timeouts. Glowy is designed around that invariant:
+
+1. **Never auto-approves on error**: `glowy-hook.exe` wraps its entire execution in `catch_unwind` and always exits with code `0`, emitting strict protojson `{"decision":"force_ask",...}` (or `"deny"` with `--fallback deny`) if Glowy is closed, unreachable, times out, or receives malformed input.
+2. **Internal timeout guard**: `hooks.json` is configured with a `120s` timeout while `glowy-hook.exe` enforces a strictly shorter `110s` internal timeout, ensuring the hook always responds safely before Antigravity can fail open.
+3. **Plain-text command display**: Full command and working directory are shown without hidden truncation and rendered exclusively via `textContent` (never `innerHTML`) under a strict WebView CSP.
+4. **No network ports**: Hook and app communicate locally over a per-user Windows Named Pipe (`\\.\pipe\glowy-<user-SID>`) with `PIPE_REJECT_REMOTE_CLIENTS` and a protected DACL restricted to the current user SID.
+
+---
+
+## Permissions, Privacy & System Footprint
+
+- **No administrator privileges required**: Installs strictly per-user under `%LOCALAPPDATA%\Glowy\`.
+- **No telemetry & no network calls**: Glowy never opens TCP/UDP ports and never phones home.
+- **Auto-start disabled by default**: Glowy only runs when you launch it.
+- **What Glowy accesses**:
+  - Local per-user Named Pipe `\\.\pipe\glowy-<SID>`
+  - Per-user config file `%LOCALAPPDATA%\Glowy\config.json`
+  - Antigravity user hook config `%USERPROFILE%\.gemini\config\hooks.json` (only the `"glowy-gatekeeper"` key is added/removed; all other hooks are preserved)
+  - Win32 APIs for monitor work areas (`EnumDisplayMonitors`), global hotkeys while a request is active (`RegisterHotKey`), and token SID lookup (`OpenProcessToken`)
+
+---
+
+## Installation (Windows 11, Per-User, No Admin)
+
+### Option 1 — Prebuilt Release Zip (Recommended, works on work PCs without Rust)
+1. Download `glowy-<version>-windows-x64.zip` from the [GitHub Releases](../../releases) page and extract it.
+2. Open PowerShell in the extracted folder and run:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
+   ```
+   *(Pass `-Fallback deny` if you prefer hard blocks instead of Antigravity's native prompt when Glowy is closed.)*
+3. Launch **Glowy** from the Start Menu (or `%LOCALAPPDATA%\Glowy\bin\glowy.exe`).
+4. Open a **new Antigravity conversation** so Antigravity loads the updated `hooks.json`.
+
+### Option 2 — Build From Source
+Requirements: Windows 11, Rust toolchain (`x86_64-pc-windows-msvc`), Visual Studio C++ Build Tools, WebView2 Runtime (preinstalled on Windows 11).
+
+```powershell
+cargo build --workspace --release
+powershell -ExecutionPolicy Bypass -File .\scripts\install-windows.ps1
+```
+
+---
+
+## Uninstallation
+
+Run the uninstaller from the extracted release zip or from the repository:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\uninstall-windows.ps1
+```
+
+This cleanly removes `"glowy-gatekeeper"` from `%USERPROFILE%\.gemini\config\hooks.json` (keeping all your other hooks intact), deletes the Start Menu shortcut, and removes `%LOCALAPPDATA%\Glowy\bin\`.
+
+To also remove your saved position and preferences (`%LOCALAPPDATA%\Glowy\config.json`), pass `-RemoveConfig`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\uninstall-windows.ps1 -RemoveConfig
+```
+
+---
+
+## Configuration
+
+User preferences are stored in `%LOCALAPPDATA%\Glowy\config.json`:
+
+```json
+{
+  "mascot_position": { "x": 1792, "y": 904 },
+  "done_hold_secs": 2
+}
+```
+
+- `done_hold_secs` (default `2`): Seconds to keep the green **Done** state before returning to **Idle**. Set to `0` to keep **Done** until the next agent event.
+
+---
+
+## Architecture
+
+Glowy separates agent specifics, OS APIs, and mascot rendering so new agents or operating systems can be added without touching UI or gatekeeper logic:
+
+```text
+glowy/
+├── crates/
+│   ├── protocol/              # Agent-neutral internal types & strict SessionGrantKey
+│   ├── adapter-antigravity/   # Antigravity hooks.json camelCase parser & protojson output
+│   ├── ipc/                   # Local IPC (Windows Named Pipe under platform/)
+│   └── hook/                  # Fail-safe `glowy-hook` binary
+├── apps/glowy/                # Tauri v2 app (FIFO queue, state machine, vanilla UI)
+│   ├── src/platform/          # OS-isolated monitors & request-only global hotkeys
+│   └── ui/mascot-component.js # Isolated mascot component (receives only state name)
+├── scripts/                   # Per-user Windows install & uninstall PowerShell scripts
+└── docs/                      # Architecture decisions (decisions.md) & progress log
+```
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
