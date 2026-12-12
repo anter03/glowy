@@ -1,7 +1,7 @@
 # Glowy — Development Progress
 
 ## Current Milestone
-**Post-Milestone 6 — Live Antigravity Integration Hardening (ADR-015)** — *Verified Live*
+**Milestones 7–9 — Control Center, Click/KO Animations, Web Audio Cues & Dedicated Settings Window (ADR-016)** — *Completed*
 
 ## Environment Check
 - OS: Windows 11
@@ -34,7 +34,10 @@
 - [x] **Milestone 4**: Full mascot states (`idle`, `thinking`, `working`, `request`, `done`) with colored circle component — *committed (`719b153`)*
 - [x] **Milestone 5**: Animated mascot (original concept art sprites + 60 fps rig) & Glow Design System card — *committed (`8ff168d`)*
 - [x] **Milestone 6**: Per-user Windows installer/uninstaller, README, MIT license, GitHub Actions CI & release workflows — *committed (`d43e6b3`, `422b923`)*
-- [x] **Live Antigravity Integration Hardening (ADR-015)**: Opt-in hook diagnostics, `hooks.json` conflict detection, separate `thinking`/`working` watchdogs (`300s`/`1800s`), subagent `Stop` cleanup, and `5s` `Done` hold — *verified live*
+- [x] **Live Antigravity Integration Hardening (ADR-015)**: Opt-in hook diagnostics, `hooks.json` conflict detection, separate `thinking`/`working` watchdogs (`300s`/`1800s`), subagent `Stop` cleanup, and `5s` `Done` hold — *committed (`cced180`, `d61bddb`)*
+- [x] **Milestone 7**: Control Center in `card` (in-memory `Recent` history, `Alt+S` grant revocation, live timer, subtle hover tooltip)
+- [x] **Milestone 8**: Click squish, Pokémon-style KO Easter Egg overlay (preserving all existing 60 fps animations), and Web Audio API sound cues with 1-click Mute
+- [x] **Milestone 9**: Dedicated Dark Glass `settings` window with live config reload, mascot size (`S/M/L`), skin selector architecture, and read-only hook health status
 
 ## Deferred
 - Live command logs

@@ -1,34 +1,40 @@
 //! Glowy Tauri v2 desktop backend.
 //!
-//! Manages two windows:
-//! - `mascot`: 64x64 transparent always-on-top draggable overlay with right-click menu.
-//! - `card`: borderless approval/status card positioned inward from the mascot.
+//! Manages three windows:
+//! - `mascot`: transparent always-on-top draggable overlay with right-click menu.
+//! - `card`: borderless approval & Control Center card positioned inward from the mascot.
+//! - `settings`: dedicated Dark Glass settings window opened on demand.
 
 mod config;
 mod platform;
 mod queue;
 mod state;
 
-use config::{default_config_path, load_config, save_config, SavedPosition};
+use config::{default_config_path, load_config, save_config, SavedPosition, UserConfig};
 use glowy_protocol::{
-    ApprovalDecision, ApprovalRequest, IpcRequest, IpcResponse, MascotState, StateEvent,
+    ApprovalDecision, ApprovalRequest, IpcRequest, IpcResponse, MascotState, SessionGrantKey,
+    StateEvent,
 };
 use platform::{
     all_work_areas, compute_card_position, default_mascot_position, is_auto_start_enabled,
     is_rect_visible_on_any_monitor, primary_work_area, set_auto_start, HotkeyAction,
     HotkeyController,
 };
-use queue::{ApprovalQueue, EnqueueOutcome, QueueSnapshot, UserAction};
+use queue::{ActivitySnapshot, ApprovalQueue, EnqueueOutcome, QueueSnapshot, UserAction};
+use serde::{Deserialize, Serialize};
 use state::{EffectiveStatus, SessionTracker};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WindowEvent};
 
 const EVENT_QUEUE_UPDATED: &str = "queue-updated";
 const EVENT_MASCOT_STATE: &str = "mascot-state";
+const EVENT_ACTIVITY_UPDATED: &str = "activity-updated";
+const EVENT_CONFIG_UPDATED: &str = "config-updated";
+const EVENT_SOUND_CUE: &str = "sound-cue";
 
 const MASCOT_MARGIN_PX: i32 = 16;
 const CARD_GAP_PX: i32 = 10;
@@ -37,13 +43,302 @@ struct AppState {
     queue: Arc<Mutex<ApprovalQueue>>,
     tracker: Arc<Mutex<SessionTracker>>,
     hotkeys: Arc<HotkeyController>,
+    user_config: Arc<Mutex<UserConfig>>,
     config_path: PathBuf,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HookHealthStatus {
+    hooks_path: String,
+    installed: bool,
+    enabled: bool,
+    matcher: Option<String>,
+    timeout_secs: Option<u64>,
+    conflicting_hooks: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UserConfigPayload {
+    config: UserConfig,
+    auto_start: bool,
+    config_path: String,
+    hook_status: HookHealthStatus,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UserConfigPatch {
+    done_hold_secs: Option<u64>,
+    thinking_watchdog_secs: Option<u64>,
+    working_watchdog_secs: Option<u64>,
+    sound_enabled: Option<bool>,
+    sound_volume: Option<u8>,
+    sound_on_done: Option<bool>,
+    mascot_size: Option<u32>,
+    mascot_skin: Option<String>,
+    auto_start: Option<bool>,
+}
+
+fn inspect_antigravity_hook_status() -> HookHealthStatus {
+    let hooks_path = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(|h| PathBuf::from(h).join(".gemini").join("config").join("hooks.json"))
+        .unwrap_or_else(|| PathBuf::from("hooks.json"));
+    let hooks_path_str = hooks_path.to_string_lossy().to_string();
+
+    let Ok(raw) = std::fs::read_to_string(&hooks_path) else {
+        return HookHealthStatus {
+            hooks_path: hooks_path_str,
+            installed: false,
+            enabled: false,
+            matcher: None,
+            timeout_secs: None,
+            conflicting_hooks: Vec::new(),
+        };
+    };
+
+    let Ok(root) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return HookHealthStatus {
+            hooks_path: hooks_path_str,
+            installed: false,
+            enabled: false,
+            matcher: None,
+            timeout_secs: None,
+            conflicting_hooks: Vec::new(),
+        };
+    };
+
+    let mut installed = false;
+    let mut enabled = false;
+    let mut matcher = None;
+    let mut timeout_secs = None;
+    let mut conflicting_hooks = Vec::new();
+
+    if let Some(map) = root.as_object() {
+        for (name, val) in map {
+            let is_enabled = val.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+            if name == "glowy-gatekeeper" {
+                installed = true;
+                enabled = is_enabled;
+                if let Some(first_pre) = val
+                    .get("PreToolUse")
+                    .and_then(|v| v.as_array())
+                    .and_then(|arr| arr.first())
+                {
+                    matcher = first_pre
+                        .get("matcher")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string);
+                    timeout_secs = first_pre
+                        .get("hooks")
+                        .and_then(|v| v.as_array())
+                        .and_then(|arr| arr.first())
+                        .and_then(|h| h.get("timeout"))
+                        .and_then(|t| t.as_u64());
+                }
+            } else if is_enabled && val.get("PreToolUse").is_some() {
+                conflicting_hooks.push(name.clone());
+            }
+        }
+    }
+
+    HookHealthStatus {
+        hooks_path: hooks_path_str,
+        installed,
+        enabled,
+        matcher,
+        timeout_secs,
+        conflicting_hooks,
+    }
+}
+
+fn build_config_payload(state: &AppState) -> UserConfigPayload {
+    let cfg = state
+        .user_config
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    UserConfigPayload {
+        config: cfg,
+        auto_start: is_auto_start_enabled(),
+        config_path: state.config_path.to_string_lossy().to_string(),
+        hook_status: inspect_antigravity_hook_status(),
+    }
+}
+
+fn apply_mascot_size(app: &AppHandle, size_px: u32) {
+    if let Some(mascot) = app.get_webview_window("mascot") {
+        let clamped = size_px.clamp(72, 160) as f64;
+        let _ = mascot.set_size(LogicalSize::new(clamped, clamped));
+        if let Some(card) = app.get_webview_window("card") {
+            if card.is_visible().unwrap_or(false) {
+                position_card_relative_to_mascot(app);
+            }
+        }
+    }
 }
 
 #[tauri::command]
 fn get_queue_state(state: State<'_, AppState>) -> QueueSnapshot {
     let guard = state.queue.lock().unwrap_or_else(|e| e.into_inner());
     guard.snapshot()
+}
+
+#[tauri::command]
+fn get_activity_snapshot(state: State<'_, AppState>) -> ActivitySnapshot {
+    let guard = state.queue.lock().unwrap_or_else(|e| e.into_inner());
+    guard.activity_snapshot()
+}
+
+#[tauri::command]
+fn revoke_session_grant(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    grant: SessionGrantKey,
+) -> ActivitySnapshot {
+    let activity = {
+        let mut guard = state.queue.lock().unwrap_or_else(|e| e.into_inner());
+        guard.revoke_session_grant(&grant);
+        guard.activity_snapshot()
+    };
+    let _ = app.emit(EVENT_ACTIVITY_UPDATED, &activity);
+    activity
+}
+
+#[tauri::command]
+fn clear_session_grants(app: AppHandle, state: State<'_, AppState>) -> ActivitySnapshot {
+    let activity = {
+        let mut guard = state.queue.lock().unwrap_or_else(|e| e.into_inner());
+        guard.clear_session_grants();
+        guard.activity_snapshot()
+    };
+    let _ = app.emit(EVENT_ACTIVITY_UPDATED, &activity);
+    activity
+}
+
+#[tauri::command]
+fn get_user_config(state: State<'_, AppState>) -> UserConfigPayload {
+    build_config_payload(&state)
+}
+
+#[tauri::command]
+fn update_user_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    patch: UserConfigPatch,
+) -> Result<UserConfigPayload, String> {
+    if let Some(auto_start) = patch.auto_start {
+        set_auto_start(auto_start)?;
+    }
+
+    let (updated_cfg, size_changed) = {
+        let mut cfg = state.user_config.lock().unwrap_or_else(|e| e.into_inner());
+        let prev_size = cfg.mascot_size;
+        if let Some(v) = patch.done_hold_secs {
+            cfg.done_hold_secs = v;
+        }
+        if let Some(v) = patch.thinking_watchdog_secs {
+            cfg.thinking_watchdog_secs = v;
+        }
+        if let Some(v) = patch.working_watchdog_secs {
+            cfg.working_watchdog_secs = v;
+        }
+        if let Some(v) = patch.sound_enabled {
+            cfg.sound_enabled = v;
+        }
+        if let Some(v) = patch.sound_volume {
+            cfg.sound_volume = v;
+        }
+        if let Some(v) = patch.sound_on_done {
+            cfg.sound_on_done = v;
+        }
+        if let Some(v) = patch.mascot_size {
+            cfg.mascot_size = v;
+        }
+        if let Some(v) = patch.mascot_skin {
+            cfg.mascot_skin = v;
+        }
+        *cfg = cfg.clone().sanitized();
+        let next = cfg.clone();
+        (next.clone(), next.mascot_size != prev_size)
+    };
+
+    {
+        let mut tracker = state.tracker.lock().unwrap_or_else(|e| e.into_inner());
+        tracker.update_timeouts(
+            updated_cfg.done_hold_secs,
+            updated_cfg.thinking_watchdog_secs,
+            updated_cfg.working_watchdog_secs,
+        );
+    }
+
+    save_config(&state.config_path, &updated_cfg)?;
+
+    if size_changed {
+        apply_mascot_size(&app, updated_cfg.mascot_size);
+    }
+
+    let payload = build_config_payload(&state);
+    let _ = app.emit(EVENT_CONFIG_UPDATED, &payload);
+    Ok(payload)
+}
+
+#[tauri::command]
+fn toggle_mute(app: AppHandle, state: State<'_, AppState>) -> Result<UserConfigPayload, String> {
+    let updated_cfg = {
+        let mut cfg = state.user_config.lock().unwrap_or_else(|e| e.into_inner());
+        cfg.sound_enabled = !cfg.sound_enabled;
+        cfg.clone()
+    };
+    save_config(&state.config_path, &updated_cfg)?;
+    let payload = build_config_payload(&state);
+    let _ = app.emit(EVENT_CONFIG_UPDATED, &payload);
+    Ok(payload)
+}
+
+#[tauri::command]
+fn preview_sound(app: AppHandle, cue: String) {
+    let _ = app.emit(EVENT_SOUND_CUE, cue);
+}
+
+#[tauri::command]
+fn open_settings(app: AppHandle, state: State<'_, AppState>) {
+    if let Some(settings) = app.get_webview_window("settings") {
+        let payload = build_config_payload(&state);
+        let _ = app.emit(EVENT_CONFIG_UPDATED, &payload);
+        let _ = settings.unminimize();
+        let _ = settings.show();
+        let _ = settings.set_focus();
+    }
+}
+
+#[tauri::command]
+fn hide_settings(app: AppHandle) {
+    if let Some(settings) = app.get_webview_window("settings") {
+        let _ = settings.hide();
+    }
+}
+
+#[tauri::command]
+fn reset_mascot_position_cmd(app: AppHandle, state: State<'_, AppState>) {
+    reset_mascot_to_default(&app, &state.config_path, &state.user_config);
+}
+
+#[tauri::command]
+fn dismiss_done(app: AppHandle, state: State<'_, AppState>) {
+    let changed = {
+        let mut tracker = state.tracker.lock().unwrap_or_else(|e| e.into_inner());
+        tracker.dismiss_done(Instant::now())
+    };
+    if changed {
+        let pending = {
+            let q = state.queue.lock().unwrap_or_else(|e| e.into_inner());
+            q.snapshot().pending_count
+        };
+        emit_mascot_status(&app, &state.tracker, pending);
+    }
 }
 
 #[tauri::command]
@@ -70,11 +365,12 @@ fn respond_request(
         other => return Err(format!("unsupported action: {other}")),
     };
 
-    let (resolved_meta, snapshot) = {
+    let (resolved_meta, snapshot, activity) = {
         let mut guard = state.queue.lock().unwrap_or_else(|e| e.into_inner());
         let meta = guard.resolve_with_meta(queue_id, parsed_action);
         let snapshot = guard.snapshot();
-        (meta, snapshot)
+        let activity = guard.activity_snapshot();
+        (meta, snapshot, activity)
     };
 
     if let Some((agent, session_id)) = resolved_meta {
@@ -88,6 +384,7 @@ fn respond_request(
                     Some("Executing approved command...".to_string()),
                     Instant::now(),
                 );
+                let _ = app.emit(EVENT_SOUND_CUE, "approve");
             }
             UserAction::Deny => {
                 tracker.set_session_state(
@@ -97,10 +394,12 @@ fn respond_request(
                     Some("Command denied, waiting for agent...".to_string()),
                     Instant::now(),
                 );
+                let _ = app.emit(EVENT_SOUND_CUE, "deny");
             }
         }
     }
 
+    let _ = app.emit(EVENT_ACTIVITY_UPDATED, &activity);
     sync_ui_and_hotkeys(&app, &state.tracker, &state.hotkeys, &snapshot, false);
     Ok(snapshot)
 }
@@ -124,16 +423,19 @@ fn toggle_card(app: AppHandle, state: State<'_, AppState>) -> Result<(), String>
     if visible {
         let _ = card.hide();
     } else {
-        let snapshot = {
+        let (snapshot, activity) = {
             let guard = state.queue.lock().unwrap_or_else(|e| e.into_inner());
-            guard.snapshot()
+            (guard.snapshot(), guard.activity_snapshot())
         };
         let status = {
             let tracker = state.tracker.lock().unwrap_or_else(|e| e.into_inner());
             tracker.effective_status(snapshot.pending_count)
         };
+        let cfg_payload = build_config_payload(&state);
         let _ = app.emit(EVENT_QUEUE_UPDATED, &snapshot);
+        let _ = app.emit(EVENT_ACTIVITY_UPDATED, &activity);
         let _ = app.emit(EVENT_MASCOT_STATE, &status);
+        let _ = app.emit(EVENT_CONFIG_UPDATED, &cfg_payload);
         position_card_relative_to_mascot(&app);
         let _ = card.show();
         let _ = card.set_focus();
@@ -149,10 +451,21 @@ fn hide_card(app: AppHandle) {
 }
 
 #[tauri::command]
-fn show_mascot_menu(app: AppHandle) -> Result<(), String> {
+fn show_mascot_menu(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let Some(mascot) = app.get_webview_window("mascot") else {
         return Ok(());
     };
+    let is_muted = {
+        let cfg = state.user_config.lock().unwrap_or_else(|e| e.into_inner());
+        !cfg.sound_enabled
+    };
+    let settings_item = MenuItemBuilder::with_id("open_settings", "Impostazioni...")
+        .build(&app)
+        .map_err(|e| e.to_string())?;
+    let mute_item = CheckMenuItemBuilder::with_id("toggle_mute", "Silenzia suoni")
+        .checked(is_muted)
+        .build(&app)
+        .map_err(|e| e.to_string())?;
     let autostart_item = CheckMenuItemBuilder::with_id("toggle_autostart", "Avvia con Windows")
         .checked(is_auto_start_enabled())
         .build(&app)
@@ -164,6 +477,9 @@ fn show_mascot_menu(app: AppHandle) -> Result<(), String> {
         .build(&app)
         .map_err(|e| e.to_string())?;
     let menu = MenuBuilder::new(&app)
+        .item(&settings_item)
+        .separator()
+        .item(&mute_item)
         .item(&autostart_item)
         .item(&reset_item)
         .separator()
@@ -229,7 +545,7 @@ fn position_card_relative_to_mascot(app: &AppHandle) {
     let (card_w, card_h) = card
         .outer_size()
         .map(|s| (s.width as i32, s.height as i32))
-        .unwrap_or((532, 396));
+        .unwrap_or((532, 420));
 
     let monitors = all_work_areas();
     let primary = primary_work_area();
@@ -246,7 +562,11 @@ fn position_card_relative_to_mascot(app: &AppHandle) {
     let _ = card.set_position(PhysicalPosition::new(cx, cy));
 }
 
-fn reset_mascot_to_default(app: &AppHandle, config_path: &std::path::Path) {
+fn reset_mascot_to_default(
+    app: &AppHandle,
+    config_path: &std::path::Path,
+    user_config: &Arc<Mutex<UserConfig>>,
+) {
     let Some(mascot) = app.get_webview_window("mascot") else {
         return;
     };
@@ -258,9 +578,12 @@ fn reset_mascot_to_default(app: &AppHandle, config_path: &std::path::Path) {
     let (x, y) = default_mascot_position(primary, m_size, MASCOT_MARGIN_PX);
     let _ = mascot.set_position(PhysicalPosition::new(x, y));
 
-    let mut cfg = load_config(config_path);
-    cfg.mascot_position = Some(SavedPosition { x, y });
-    let _ = save_config(config_path, &cfg);
+    let updated = {
+        let mut cfg = user_config.lock().unwrap_or_else(|e| e.into_inner());
+        cfg.mascot_position = Some(SavedPosition { x, y });
+        cfg.clone()
+    };
+    let _ = save_config(config_path, &updated);
 
     if let Some(card) = app.get_webview_window("card") {
         if card.is_visible().unwrap_or(false) {
@@ -292,16 +615,22 @@ fn restore_mascot_position(app: &AppHandle, config_path: &std::path::Path) {
     let _ = mascot.set_position(PhysicalPosition::new(x, y));
 }
 
-fn start_debounced_config_saver(config_path: PathBuf) -> mpsc::Sender<SavedPosition> {
+fn start_debounced_config_saver(
+    config_path: PathBuf,
+    user_config: Arc<Mutex<UserConfig>>,
+) -> mpsc::Sender<SavedPosition> {
     let (tx, rx) = mpsc::channel::<SavedPosition>();
     std::thread::spawn(move || {
         while let Ok(mut latest) = rx.recv() {
             while let Ok(newer) = rx.recv_timeout(Duration::from_millis(250)) {
                 latest = newer;
             }
-            let mut cfg = load_config(&config_path);
-            cfg.mascot_position = Some(latest);
-            let _ = save_config(&config_path, &cfg);
+            let updated = {
+                let mut cfg = user_config.lock().unwrap_or_else(|e| e.into_inner());
+                cfg.mascot_position = Some(latest);
+                cfg.clone()
+            };
+            let _ = save_config(&config_path, &updated);
         }
     });
     tx
@@ -317,11 +646,12 @@ fn handle_approval_request(
     let agent = request.agent.clone();
     let session_id = request.session_id.clone();
 
-    let (outcome, snapshot) = {
+    let (outcome, snapshot, activity) = {
         let mut guard = queue.lock().unwrap_or_else(|e| e.into_inner());
         let outcome = guard.enqueue(request);
         let snapshot = guard.snapshot();
-        (outcome, snapshot)
+        let activity = guard.activity_snapshot();
+        (outcome, snapshot, activity)
     };
 
     match outcome {
@@ -336,10 +666,12 @@ fn handle_approval_request(
                     Instant::now(),
                 );
             }
+            let _ = app.emit(EVENT_ACTIVITY_UPDATED, &activity);
             emit_mascot_status(app, tracker, snapshot.pending_count);
             ApprovalDecision::Approve
         }
         EnqueueOutcome::Queued { receiver, .. } => {
+            let _ = app.emit(EVENT_SOUND_CUE, "request");
             sync_ui_and_hotkeys(app, tracker, hotkeys, &snapshot, true);
 
             receiver.recv().unwrap_or_else(|_| ApprovalDecision::FallbackAsk {
@@ -355,6 +687,7 @@ fn handle_state_event(
     tracker: &Arc<Mutex<SessionTracker>>,
     event: StateEvent,
 ) {
+    let is_done = event.state == MascotState::Done;
     {
         let mut guard = tracker.lock().unwrap_or_else(|e| e.into_inner());
         guard.update_event(event, Instant::now());
@@ -363,6 +696,9 @@ fn handle_state_event(
         let q = queue.lock().unwrap_or_else(|e| e.into_inner());
         q.snapshot().pending_count
     };
+    if is_done && pending_count == 0 {
+        let _ = app.emit(EVENT_SOUND_CUE, "done");
+    }
     emit_mascot_status(app, tracker, pending_count);
 }
 
@@ -376,16 +712,30 @@ pub fn run() {
         initial_cfg.thinking_watchdog_secs,
         initial_cfg.working_watchdog_secs,
     )));
-    let save_tx = start_debounced_config_saver(config_path.clone());
+    let user_config = Arc::new(Mutex::new(initial_cfg.clone()));
+    let save_tx = start_debounced_config_saver(config_path.clone(), Arc::clone(&user_config));
 
     let queue_for_setup = Arc::clone(&queue);
     let tracker_for_setup = Arc::clone(&tracker);
+    let user_config_for_setup = Arc::clone(&user_config);
     let config_path_for_setup = config_path.clone();
     let save_tx_for_setup = save_tx.clone();
+    let initial_mascot_size = initial_cfg.mascot_size;
 
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_queue_state,
+            get_activity_snapshot,
+            revoke_session_grant,
+            clear_session_grants,
+            get_user_config,
+            update_user_config,
+            toggle_mute,
+            preview_sound,
+            open_settings,
+            hide_settings,
+            reset_mascot_position_cmd,
+            dismiss_done,
             get_mascot_state,
             respond_request,
             start_mascot_drag,
@@ -394,15 +744,39 @@ pub fn run() {
             show_mascot_menu,
         ])
         .on_menu_event(|app, event| match event.id().as_ref() {
+            "open_settings" => {
+                let state = app.state::<AppState>();
+                if let Some(settings) = app.get_webview_window("settings") {
+                    let payload = build_config_payload(&state);
+                    let _ = app.emit(EVENT_CONFIG_UPDATED, &payload);
+                    let _ = settings.unminimize();
+                    let _ = settings.show();
+                    let _ = settings.set_focus();
+                }
+            }
+            "toggle_mute" => {
+                let state = app.state::<AppState>();
+                let updated = {
+                    let mut cfg = state.user_config.lock().unwrap_or_else(|e| e.into_inner());
+                    cfg.sound_enabled = !cfg.sound_enabled;
+                    cfg.clone()
+                };
+                let _ = save_config(&state.config_path, &updated);
+                let payload = build_config_payload(&state);
+                let _ = app.emit(EVENT_CONFIG_UPDATED, &payload);
+            }
             "toggle_autostart" => {
                 let next = !is_auto_start_enabled();
                 if let Err(err) = set_auto_start(next) {
                     eprintln!("Failed to update Windows auto-start: {err}");
                 }
+                let state = app.state::<AppState>();
+                let payload = build_config_payload(&state);
+                let _ = app.emit(EVENT_CONFIG_UPDATED, &payload);
             }
             "reset_position" => {
                 let state = app.state::<AppState>();
-                reset_mascot_to_default(app, &state.config_path);
+                reset_mascot_to_default(app, &state.config_path, &state.user_config);
             }
             "quit" => {
                 app.exit(0);
@@ -422,11 +796,12 @@ pub fn run() {
                     HotkeyAction::Deny => UserAction::Deny,
                     HotkeyAction::ApproveForSession => UserAction::ApproveForSession,
                 };
-                let (resolved_meta, snapshot) = {
+                let (resolved_meta, snapshot, activity) = {
                     let mut guard = hk_queue.lock().unwrap_or_else(|e| e.into_inner());
                     let meta = guard.resolve_front_with_meta(user_action);
                     let snapshot = guard.snapshot();
-                    (meta, snapshot)
+                    let activity = guard.activity_snapshot();
+                    (meta, snapshot, activity)
                 };
                 if let Some((agent, session_id)) = resolved_meta {
                     {
@@ -440,6 +815,7 @@ pub fn run() {
                                     Some("Executing approved command...".to_string()),
                                     Instant::now(),
                                 );
+                                let _ = hk_handle.emit(EVENT_SOUND_CUE, "approve");
                             }
                             UserAction::Deny => {
                                 t.set_session_state(
@@ -449,9 +825,11 @@ pub fn run() {
                                     Some("Command denied, waiting for agent...".to_string()),
                                     Instant::now(),
                                 );
+                                let _ = hk_handle.emit(EVENT_SOUND_CUE, "deny");
                             }
                         }
                     }
+                    let _ = hk_handle.emit(EVENT_ACTIVITY_UPDATED, &activity);
                     let state = hk_handle.state::<AppState>();
                     sync_ui_and_hotkeys(&hk_handle, &state.tracker, &state.hotkeys, &snapshot, false);
                 }
@@ -461,10 +839,24 @@ pub fn run() {
                 queue: Arc::clone(&queue_for_setup),
                 tracker: Arc::clone(&tracker_for_setup),
                 hotkeys: Arc::clone(&hotkeys),
+                user_config: Arc::clone(&user_config_for_setup),
                 config_path: config_path_for_setup.clone(),
             });
 
+            if initial_mascot_size != config::DEFAULT_MASCOT_SIZE {
+                apply_mascot_size(&handle, initial_mascot_size);
+            }
             restore_mascot_position(&handle, &config_path_for_setup);
+
+            if let Some(settings) = app.get_webview_window("settings") {
+                let settings_clone = settings.clone();
+                settings.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let _ = settings_clone.hide();
+                    }
+                });
+            }
 
             if let Some(mascot) = app.get_webview_window("mascot") {
                 let move_handle = handle.clone();

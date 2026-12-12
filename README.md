@@ -21,7 +21,9 @@ When **Antigravity** wants to run a shell command, Glowy wakes up, displays the 
   - `Alt+S` — Approve for this session (**strictly** matched on the exact tuple: agent + conversation + identical command + identical working directory)
   - `Alt+N` — Deny command
   - Shortcuts are registered via Win32 `RegisterHotKey` **only** while a request is pending and immediately unregistered afterward so they never collide with your IDE.
-- **Right-click menu**: *Avvia con Windows* (per-user Startup toggle, disabled by default), *Reimposta posizione* (Reset position), and *Esci* (Quit).
+- **Control Center on click**: Clicking Glowy outside of an approval request opens a Dark Glass Control Center with a live elapsed timer, an in-memory **Recent** command history (last 20 commands, never persisted to disk, expandable with Copy), and a **Session Grants** tab to revoke individual or all `Alt+S` grants anytime.
+- **Dedicated Settings window & Web Audio cues**: Open *Impostazioni...* from the right-click menu or card gear icon to configure auto-start, `Done` hold duration, `Working`/`Thinking` watchdogs, synthesized Web Audio sound cues (with 1-click Mute and volume slider), mascot size (`S`/`M`/`L`), and future mascot skins—all applied live without restarting Glowy.
+- **Right-click menu**: *Impostazioni...*, *Silenzia suoni*, *Avvia con Windows* (per-user Startup toggle, disabled by default), *Reimposta posizione* (Reset position), and *Esci* (Quit).
 
 ---
 
@@ -103,7 +105,12 @@ User preferences are stored in `%LOCALAPPDATA%\Glowy\config.json`:
   "mascot_position": { "x": 1792, "y": 904 },
   "done_hold_secs": 5,
   "thinking_watchdog_secs": 300,
-  "working_watchdog_secs": 1800
+  "working_watchdog_secs": 1800,
+  "sound_enabled": true,
+  "sound_volume": 35,
+  "sound_on_done": false,
+  "mascot_size": 112,
+  "mascot_skin": "classic"
 }
 ```
 

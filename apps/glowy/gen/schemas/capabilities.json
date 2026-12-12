@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Default capability for the Glowy mascot and approval card windows","local":true,"windows":["mascot","card"],"permissions":["core:default"]}}
+{"default":{"identifier":"default","description":"Default capability for the Glowy mascot, approval card, and settings windows","local":true,"windows":["mascot","card","settings"],"permissions":["core:default","core:window:allow-start-dragging"]}}

@@ -5,6 +5,40 @@ use glowy_protocol::{ApprovalDecision, ApprovalRequest, SessionGrantKey};
 use serde::Serialize;
 use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Maximum number of resolved commands kept in memory for the Control Center.
+const MAX_HISTORY_ENTRIES: usize = 20;
+
+/// Serializable view of a resolved command kept purely in memory (never persisted to disk).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEntry {
+    pub id: u64,
+    pub timestamp_unix_ms: u64,
+    pub agent: String,
+    pub session_id: String,
+    pub tool_name: String,
+    pub command: String,
+    pub working_dir: String,
+    pub bypass_sandbox: bool,
+    pub outcome: String,
+}
+
+/// Snapshot of recent in-memory command history and active `Alt+S` session grants.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivitySnapshot {
+    pub history: Vec<HistoryEntry>,
+    pub grants: Vec<SessionGrantKey>,
+}
+
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 /// Serializable view of the currently displayed approval request.
 #[derive(Debug, Clone, Serialize)]
@@ -53,13 +87,35 @@ pub enum UserAction {
 #[derive(Default)]
 pub struct ApprovalQueue {
     next_id: u64,
+    next_history_id: u64,
     pending: VecDeque<PendingItem>,
     session_grants: HashSet<SessionGrantKey>,
+    history: VecDeque<HistoryEntry>,
 }
 
 impl ApprovalQueue {
+    fn record_history(&mut self, request: &ApprovalRequest, outcome: &str) {
+        self.next_history_id += 1;
+        let entry = HistoryEntry {
+            id: self.next_history_id,
+            timestamp_unix_ms: now_unix_ms(),
+            agent: request.agent.to_string(),
+            session_id: request.session_id.clone(),
+            tool_name: request.tool_name.clone(),
+            command: request.command.clone(),
+            working_dir: request.working_dir.clone(),
+            bypass_sandbox: request.bypass_sandbox,
+            outcome: outcome.to_string(),
+        };
+        self.history.push_front(entry);
+        while self.history.len() > MAX_HISTORY_ENTRIES {
+            self.history.pop_back();
+        }
+    }
+
     pub fn enqueue(&mut self, request: ApprovalRequest) -> EnqueueOutcome {
         if self.session_grants.contains(&request.session_grant_key()) {
+            self.record_history(&request, "auto_session");
             return EnqueueOutcome::AutoApprovedBySession;
         }
 
@@ -87,19 +143,45 @@ impl ApprovalQueue {
         let item = self.pending.remove(pos)?;
         let meta = (item.request.agent.clone(), item.request.session_id.clone());
 
-        let decision = match action {
-            UserAction::Approve => ApprovalDecision::Approve,
-            UserAction::Deny => ApprovalDecision::Deny {
-                reason: "Denied by user in Glowy".to_string(),
-            },
+        let (decision, outcome_label) = match action {
+            UserAction::Approve => (ApprovalDecision::Approve, "approved"),
+            UserAction::Deny => (
+                ApprovalDecision::Deny {
+                    reason: "Denied by user in Glowy".to_string(),
+                },
+                "denied",
+            ),
             UserAction::ApproveForSession => {
                 self.session_grants.insert(item.request.session_grant_key());
-                ApprovalDecision::ApproveForSession
+                (ApprovalDecision::ApproveForSession, "approved_session")
             }
         };
 
+        self.record_history(&item.request, outcome_label);
         let _ = item.responder.send(decision);
         Some(meta)
+    }
+
+    pub fn revoke_session_grant(&mut self, key: &SessionGrantKey) -> bool {
+        self.session_grants.remove(key)
+    }
+
+    pub fn clear_session_grants(&mut self) -> usize {
+        let count = self.session_grants.len();
+        self.session_grants.clear();
+        count
+    }
+
+    pub fn activity_snapshot(&self) -> ActivitySnapshot {
+        let mut grants: Vec<SessionGrantKey> = self.session_grants.iter().cloned().collect();
+        grants.sort_by(|a, b| {
+            (&a.session_id, &a.command, &a.working_dir, a.bypass_sandbox)
+                .cmp(&(&b.session_id, &b.command, &b.working_dir, b.bypass_sandbox))
+        });
+        ActivitySnapshot {
+            history: self.history.iter().cloned().collect(),
+            grants,
+        }
     }
 
     pub fn resolve_front_with_meta(
@@ -210,5 +292,47 @@ mod tests {
             q.enqueue(make_req("sess-2", "git status", "C:\\repo")),
             EnqueueOutcome::Queued { .. }
         ));
+    }
+
+    #[test]
+    fn records_bounded_in_memory_history_and_revokes_session_grants() {
+        let mut q = ApprovalQueue::default();
+        let req = make_req("sess-1", "cargo test", "C:\\repo");
+        let key = req.session_grant_key();
+
+        let id = match q.enqueue(req.clone()) {
+            EnqueueOutcome::Queued { queue_id, .. } => queue_id,
+            _ => panic!("expected queued"),
+        };
+        assert!(q.resolve(id, UserAction::ApproveForSession));
+        assert!(matches!(
+            q.enqueue(req.clone()),
+            EnqueueOutcome::AutoApprovedBySession
+        ));
+
+        let activity = q.activity_snapshot();
+        assert_eq!(activity.grants.len(), 1);
+        assert_eq!(activity.grants[0], key);
+        assert_eq!(activity.history.len(), 2);
+        assert_eq!(activity.history[0].outcome, "auto_session");
+        assert_eq!(activity.history[1].outcome, "approved_session");
+
+        // Revoking the grant forces the next identical command back into the queue.
+        assert!(q.revoke_session_grant(&key));
+        assert!(q.activity_snapshot().grants.is_empty());
+        assert!(matches!(
+            q.enqueue(req),
+            EnqueueOutcome::Queued { .. }
+        ));
+
+        // History caps at MAX_HISTORY_ENTRIES (20).
+        for i in 0..25 {
+            let r = make_req("sess-1", &format!("cmd-{i}"), "C:\\repo");
+            if let EnqueueOutcome::Queued { queue_id, .. } = q.enqueue(r) {
+                q.resolve(queue_id, UserAction::Approve);
+            }
+        }
+        assert_eq!(q.activity_snapshot().history.len(), MAX_HISTORY_ENTRIES);
+        assert_eq!(q.activity_snapshot().history[0].command, "cmd-24");
     }
 }

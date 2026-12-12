@@ -7,6 +7,11 @@ use std::path::{Path, PathBuf};
 pub const DEFAULT_DONE_HOLD_SECS: u64 = 5;
 pub const DEFAULT_THINKING_WATCHDOG_SECS: u64 = 300;
 pub const DEFAULT_WORKING_WATCHDOG_SECS: u64 = 1800;
+pub const DEFAULT_SOUND_ENABLED: bool = true;
+pub const DEFAULT_SOUND_VOLUME: u8 = 35;
+pub const DEFAULT_SOUND_ON_DONE: bool = false;
+pub const DEFAULT_MASCOT_SIZE: u32 = 112;
+pub const DEFAULT_MASCOT_SKIN: &str = "classic";
 
 fn default_done_hold_secs() -> u64 {
     DEFAULT_DONE_HOLD_SECS
@@ -18,6 +23,26 @@ fn default_thinking_watchdog_secs() -> u64 {
 
 fn default_working_watchdog_secs() -> u64 {
     DEFAULT_WORKING_WATCHDOG_SECS
+}
+
+fn default_sound_enabled() -> bool {
+    DEFAULT_SOUND_ENABLED
+}
+
+fn default_sound_volume() -> u8 {
+    DEFAULT_SOUND_VOLUME
+}
+
+fn default_sound_on_done() -> bool {
+    DEFAULT_SOUND_ON_DONE
+}
+
+fn default_mascot_size() -> u32 {
+    DEFAULT_MASCOT_SIZE
+}
+
+fn default_mascot_skin() -> String {
+    DEFAULT_MASCOT_SKIN.to_string()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +66,33 @@ pub struct UserConfig {
     /// task) resets to `idle`. Default: 1800 (30 min). Set to 0 to disable.
     #[serde(default = "default_working_watchdog_secs")]
     pub working_watchdog_secs: u64,
+    /// Whether synthesized Web Audio cues are enabled. Default: true.
+    #[serde(default = "default_sound_enabled")]
+    pub sound_enabled: bool,
+    /// Audio volume percentage (0..=100). Default: 35.
+    #[serde(default = "default_sound_volume")]
+    pub sound_volume: u8,
+    /// Whether to also play a subtle chime when a turn completes (`done`). Default: false.
+    #[serde(default = "default_sound_on_done")]
+    pub sound_on_done: bool,
+    /// Mascot window size in pixels (88, 112, or 136). Default: 112.
+    #[serde(default = "default_mascot_size")]
+    pub mascot_size: u32,
+    /// Active mascot skin identifier. Default: "classic".
+    #[serde(default = "default_mascot_skin")]
+    pub mascot_skin: String,
+}
+
+impl UserConfig {
+    /// Clamps numeric preferences to safe UI ranges.
+    pub fn sanitized(mut self) -> Self {
+        self.sound_volume = self.sound_volume.min(100);
+        self.mascot_size = self.mascot_size.clamp(72, 160);
+        if self.mascot_skin.trim().is_empty() {
+            self.mascot_skin = DEFAULT_MASCOT_SKIN.to_string();
+        }
+        self
+    }
 }
 
 impl Default for UserConfig {
@@ -50,6 +102,11 @@ impl Default for UserConfig {
             done_hold_secs: DEFAULT_DONE_HOLD_SECS,
             thinking_watchdog_secs: DEFAULT_THINKING_WATCHDOG_SECS,
             working_watchdog_secs: DEFAULT_WORKING_WATCHDOG_SECS,
+            sound_enabled: DEFAULT_SOUND_ENABLED,
+            sound_volume: DEFAULT_SOUND_VOLUME,
+            sound_on_done: DEFAULT_SOUND_ON_DONE,
+            mascot_size: DEFAULT_MASCOT_SIZE,
+            mascot_skin: DEFAULT_MASCOT_SKIN.to_string(),
         }
     }
 }
@@ -69,7 +126,9 @@ pub fn load_config(path: &Path) -> UserConfig {
     let Ok(raw) = fs::read_to_string(path) else {
         return UserConfig::default();
     };
-    serde_json::from_str(&raw).unwrap_or_default()
+    serde_json::from_str::<UserConfig>(&raw)
+        .unwrap_or_default()
+        .sanitized()
 }
 
 pub fn save_config(path: &Path, cfg: &UserConfig) -> Result<(), String> {
@@ -105,6 +164,11 @@ mod tests {
             done_hold_secs: 4,
             thinking_watchdog_secs: 240,
             working_watchdog_secs: 3600,
+            sound_enabled: false,
+            sound_volume: 60,
+            sound_on_done: true,
+            mascot_size: 136,
+            mascot_skin: "classic".to_string(),
         };
         save_config(&path, &cfg).expect("save should succeed");
         assert_eq!(load_config(&path), cfg);
@@ -115,6 +179,11 @@ mod tests {
         assert_eq!(legacy.done_hold_secs, DEFAULT_DONE_HOLD_SECS);
         assert_eq!(legacy.thinking_watchdog_secs, DEFAULT_THINKING_WATCHDOG_SECS);
         assert_eq!(legacy.working_watchdog_secs, DEFAULT_WORKING_WATCHDOG_SECS);
+        assert_eq!(legacy.sound_enabled, DEFAULT_SOUND_ENABLED);
+        assert_eq!(legacy.sound_volume, DEFAULT_SOUND_VOLUME);
+        assert_eq!(legacy.sound_on_done, DEFAULT_SOUND_ON_DONE);
+        assert_eq!(legacy.mascot_size, DEFAULT_MASCOT_SIZE);
+        assert_eq!(legacy.mascot_skin, DEFAULT_MASCOT_SKIN);
 
         let _ = fs::remove_dir_all(&dir);
     }

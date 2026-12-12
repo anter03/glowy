@@ -5,13 +5,21 @@ use crate::config::{DEFAULT_THINKING_WATCHDOG_SECS, DEFAULT_WORKING_WATCHDOG_SEC
 use glowy_protocol::{AgentKind, MascotState, StateEvent};
 use serde::Serialize;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 #[derive(Debug, Clone)]
 struct SessionEntry {
     state: MascotState,
     detail: Option<String>,
     updated_at: Instant,
+    since_unix_ms: u64,
 }
 
 /// Aggregated visual status pushed to both the mascot and the card windows.
@@ -23,6 +31,7 @@ pub struct EffectiveStatus {
     pub agent: Option<String>,
     pub session_id: Option<String>,
     pub detail: Option<String>,
+    pub since_unix_ms: Option<u64>,
 }
 
 pub struct SessionTracker {
@@ -55,15 +64,34 @@ impl SessionTracker {
         }
     }
 
+    pub fn update_timeouts(
+        &mut self,
+        done_hold_secs: u64,
+        thinking_watchdog_secs: u64,
+        working_watchdog_secs: u64,
+    ) {
+        self.done_hold = Duration::from_secs(done_hold_secs);
+        self.thinking_timeout = Duration::from_secs(thinking_watchdog_secs);
+        self.working_timeout = Duration::from_secs(working_watchdog_secs);
+    }
+
+    pub fn dismiss_done(&mut self, now: Instant) -> bool {
+        let mut changed = false;
+        let ts = now_unix_ms();
+        for entry in self.sessions.values_mut() {
+            if entry.state == MascotState::Done {
+                entry.state = MascotState::Idle;
+                entry.detail = None;
+                entry.updated_at = now;
+                entry.since_unix_ms = ts;
+                changed = true;
+            }
+        }
+        changed
+    }
+
     pub fn update_event(&mut self, event: StateEvent, now: Instant) {
-        self.sessions.insert(
-            (event.agent, event.session_id),
-            SessionEntry {
-                state: event.state,
-                detail: event.detail,
-                updated_at: now,
-            },
-        );
+        self.set_session_state(event.agent, event.session_id, event.state, event.detail, now);
     }
 
     pub fn set_session_state(
@@ -74,12 +102,18 @@ impl SessionTracker {
         detail: Option<String>,
         now: Instant,
     ) {
+        let key = (agent, session_id);
+        let since_unix_ms = match self.sessions.get(&key) {
+            Some(prev) if prev.state == state => prev.since_unix_ms,
+            _ => now_unix_ms(),
+        };
         self.sessions.insert(
-            (agent, session_id),
+            key,
             SessionEntry {
                 state,
                 detail,
                 updated_at: now,
+                since_unix_ms,
             },
         );
     }
@@ -133,6 +167,7 @@ impl SessionTracker {
                 agent: None,
                 session_id: None,
                 detail: Some("Waiting for approval".to_string()),
+                since_unix_ms: Some(now_unix_ms()),
             };
         }
 
@@ -149,6 +184,7 @@ impl SessionTracker {
                 agent: Some(agent.to_string()),
                 session_id: Some(session_id.clone()),
                 detail: entry.detail.clone(),
+                since_unix_ms: Some(entry.since_unix_ms),
             },
             None => EffectiveStatus {
                 state: MascotState::Idle,
@@ -156,6 +192,7 @@ impl SessionTracker {
                 agent: None,
                 session_id: None,
                 detail: None,
+                since_unix_ms: None,
             },
         }
     }
@@ -292,5 +329,36 @@ mod tests {
         );
         assert!(!no_wd.expire(start + Duration::from_secs(7200)));
         assert_eq!(no_wd.effective_status(0).state, MascotState::Working);
+    }
+
+    #[test]
+    fn live_timeout_updates_and_dismiss_done_work_without_restart() {
+        let start = Instant::now();
+        let mut tracker = SessionTracker::with_watchdogs(0, 300, 1800);
+        tracker.set_session_state(
+            AgentKind::Antigravity,
+            "s1".to_string(),
+            MascotState::Done,
+            Some("Task completed".to_string()),
+            start,
+        );
+        assert!(tracker.effective_status(0).since_unix_ms.is_some());
+        assert!(!tracker.expire(start + Duration::from_secs(60)));
+
+        // Dismiss Done explicitly (e.g. clicking mascot when done_hold_secs == 0).
+        assert!(tracker.dismiss_done(start + Duration::from_secs(61)));
+        assert_eq!(tracker.effective_status(0).state, MascotState::Idle);
+
+        // Live timeout update applies immediately.
+        tracker.update_timeouts(3, 60, 120);
+        tracker.set_session_state(
+            AgentKind::Antigravity,
+            "s1".to_string(),
+            MascotState::Done,
+            None,
+            start,
+        );
+        assert!(tracker.expire(start + Duration::from_secs(3)));
+        assert_eq!(tracker.effective_status(0).state, MascotState::Idle);
     }
 }

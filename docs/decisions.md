@@ -100,6 +100,11 @@ This document records the key architectural, security, and product decisions for
   1. Raised default `PreToolUse` approval timeout from `120s`/`110s` to `86400s` (24h) in `hooks.json` and `86340s` in `glowy-hook` (configurable via `-ApprovalTimeoutSecs` in `install-windows.ps1`, always keeping internal timeout strictly shorter than `hooks.json`).
   2. Added `bypass_sandbox` to `ApprovalRequest` and `SessionGrantKey` so `Alt+S` (*Approve for session*) on a sandboxed command never silently auto-approves an unsandboxed `BypassSandbox: true` invocation, and annotated `BypassSandbox: true` cards with `[Outside Sandbox]`.
 
+## ADR-016: Control Center, Click Animations, Web Audio Cues & Dedicated Settings Window (Milestones 7–9)
+- **Control Center in `card` (Milestone 7)**: Clicking Glowy outside of an active `Request` opens a compact Dark Glass Control Center with a live elapsed timer (`since_unix_ms`), a **Recent** tab (in-memory circular history of the last 20 resolved commands, never persisted to disk, expandable with Copy, strictly rendered via `textContent`), and a **Session Grants** tab to inspect and revoke individual or all `Alt+S` grants without restarting Glowy. Hovering Glowy uses subtle micro-glow + native OS tooltip (`title`) with zero intrusive floating windows.
+- **Click Animations, Pokémon-style KO Easter Egg & Web Audio Cues (Milestone 8)**: Preserves 100% of existing 60 fps WebP sprites and CSS state animations untouched, layering an elastic click squish and a 4-rapid-click dizzy/KO SVG overlay (`× ×` eyes + orbiting stars in `Idle`/`Done`, immediately cancelled by real agent activity). Sound cues (`request`, `approve`, `deny`, `done`, `poke`) are synthesized via Web Audio API in `apps/glowy/ui/sound.js` (zero audio files, soft 35% default volume on `Request`, 1-click Mute in card header and right-click menu).
+- **Dedicated Settings Window (Milestone 9)**: Separated into a third borderless Dark Glass window (`settings`, `580×452`, hidden by default) with 4 sidebar sections (**General**, **Sounds**, **Appearance & Skins**, **Status**) and live config reload (`update_user_config` updates `SessionTracker` timeouts, audio settings, auto-start, and mascot window size `S/M/L` without restarting). Prepared `mascot_skin` in `UserConfig` and the Appearance skin grid for future mascot packs.
+
 
 
 

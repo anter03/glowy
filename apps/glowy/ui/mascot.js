@@ -6,10 +6,25 @@
   const mascot = window.GlowyMascotComponent.mount(root);
 
   const DRAG_THRESHOLD_PX = 4;
+  const POKE_WINDOW_MS = 1200;
+  const POKE_CLICKS_NEEDED = 4;
+
   let pointerDown = false;
   let startedDrag = false;
   let downX = 0;
   let downY = 0;
+  let recentClickTimes = [];
+  let currentDoneHoldSecs = 5;
+
+  function updateTooltip(status) {
+    if (!status || !status.state) {
+      root.title = "Glowy — Idle (click to open Control Center, right-click for menu)";
+      return;
+    }
+    const label = status.state.charAt(0).toUpperCase() + status.state.slice(1);
+    const detail = status.detail ? ` — ${status.detail}` : "";
+    root.title = `Glowy · ${label}${detail}`;
+  }
 
   root.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
@@ -35,6 +50,32 @@
   window.addEventListener("mouseup", (e) => {
     if (e.button !== 0) return;
     if (pointerDown && !startedDrag) {
+      mascot.triggerSquish();
+
+      // Track rapid pokes for the playful Pokemon-style KO Easter Egg in Idle/Done.
+      const now = Date.now();
+      recentClickTimes = recentClickTimes.filter((t) => now - t <= POKE_WINDOW_MS);
+      recentClickTimes.push(now);
+
+      if (recentClickTimes.length >= POKE_CLICKS_NEEDED) {
+        recentClickTimes = [];
+        if (mascot.triggerPokeKo()) {
+          if (window.GlowySound) {
+            window.GlowySound.play("poke");
+          }
+          pointerDown = false;
+          startedDrag = false;
+          return;
+        }
+      }
+
+      // If Done is set to hold until click (done_hold_secs === 0), dismiss Done smoothly.
+      if (mascot.getState() === "done" && currentDoneHoldSecs === 0) {
+        invoke("dismiss_done").catch((err) =>
+          console.error("Failed to dismiss done:", err)
+        );
+      }
+
       invoke("toggle_card").catch((err) =>
         console.error("Failed to toggle card:", err)
       );
@@ -50,15 +91,40 @@
     );
   });
 
+  function applyConfigPayload(payload) {
+    if (!payload || !payload.config) return;
+    currentDoneHoldSecs = payload.config.done_hold_secs ?? 5;
+    if (window.GlowySound) {
+      window.GlowySound.configure(payload.config);
+    }
+  }
+
   async function init() {
     await listen("mascot-state", (event) => {
       if (event.payload && event.payload.state) {
         mascot.setState(event.payload.state);
+        updateTooltip(event.payload);
       }
     });
-    const initial = await invoke("get_mascot_state");
+    await listen("config-updated", (event) => {
+      applyConfigPayload(event.payload);
+    });
+    await listen("sound-cue", (event) => {
+      if (window.GlowySound && typeof event.payload === "string") {
+        const isPreview = event.payload.startsWith("preview:");
+        const cue = isPreview ? event.payload.slice("preview:".length) : event.payload;
+        window.GlowySound.play(cue, { force: isPreview });
+      }
+    });
+
+    const [initial, cfgPayload] = await Promise.all([
+      invoke("get_mascot_state"),
+      invoke("get_user_config"),
+    ]);
+    applyConfigPayload(cfgPayload);
     if (initial && initial.state) {
       mascot.setState(initial.state);
+      updateTooltip(initial);
     }
   }
 

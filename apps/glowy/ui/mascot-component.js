@@ -99,6 +99,46 @@ window.GlowyMascotComponent = (() => {
       }),
     ]);
 
+    // Easter Egg (Poke KO): Pokemon-style X-eyes + orbiting dizzy stars (hidden unless .poke-ko is active)
+    const vfxKo = svgEl("g", { class: "vfx-ko" }, [
+      svgEl("ellipse", {
+        cx: "60",
+        cy: "20",
+        rx: "20",
+        ry: "5.5",
+        fill: "none",
+        stroke: "#FDE68A",
+        "stroke-width": "1.6",
+        "stroke-dasharray": "6 6",
+        opacity: "0.9",
+      }),
+      svgEl("path", {
+        class: "ko-star ks1",
+        d: "M42 15 L43.4 18.6 L47 20 L43.4 21.4 L42 25 L40.6 21.4 L37 20 L40.6 18.6 Z",
+        fill: "#FDE68A",
+      }),
+      svgEl("path", {
+        class: "ko-star ks2",
+        d: "M78 15 L79.4 18.6 L83 20 L79.4 21.4 L78 25 L76.6 21.4 L73 20 L76.6 18.6 Z",
+        fill: "#BFF3FF",
+      }),
+      // Soft eye-mask circles + crisp X-eyes positioned cleanly over the flame-ghost's eyes
+      svgEl("circle", { cx: "48.5", cy: "63.5", r: "6.4", fill: "#182230", opacity: "0.88" }),
+      svgEl("circle", { cx: "71.5", cy: "63.5", r: "6.4", fill: "#182230", opacity: "0.88" }),
+      svgEl("path", {
+        d: "M45.2 60.2 L51.8 66.8 M51.8 60.2 L45.2 66.8",
+        stroke: "#F8FAFC",
+        "stroke-width": "2.2",
+        "stroke-linecap": "round",
+      }),
+      svgEl("path", {
+        d: "M68.2 60.2 L74.8 66.8 M74.8 60.2 L68.2 66.8",
+        stroke: "#F8FAFC",
+        "stroke-width": "2.2",
+        "stroke-linecap": "round",
+      }),
+    ]);
+
     return svgEl(
       "svg",
       {
@@ -106,7 +146,7 @@ window.GlowyMascotComponent = (() => {
         viewBox: "0 0 120 120",
         "aria-hidden": "true",
       },
-      [vfxIdle, vfxThinking, vfxWorking, vfxRequest, vfxDone]
+      [vfxIdle, vfxThinking, vfxWorking, vfxRequest, vfxDone, vfxKo]
     );
   }
 
@@ -151,6 +191,15 @@ window.GlowyMascotComponent = (() => {
     container.replaceChildren(stage);
 
     let currentState = "idle";
+    let koTimer = null;
+
+    function clearKo() {
+      if (koTimer) {
+        clearTimeout(koTimer);
+        koTimer = null;
+      }
+      stage.classList.remove("poke-ko");
+    }
 
     function applyState(stateName) {
       const normalized = VALID_STATES.has(stateName) ? stateName : "idle";
@@ -158,6 +207,11 @@ window.GlowyMascotComponent = (() => {
       currentState = normalized;
       stage.dataset.state = normalized;
       fallbackOrb.dataset.state = normalized;
+
+      // Interrupt Easter Egg immediately if real agent activity starts.
+      if (normalized === "request" || normalized === "working" || normalized === "thinking") {
+        clearKo();
+      }
 
       const useFallback = failed.has(normalized);
       fallbackOrb.classList.toggle("hidden", !useFallback);
@@ -173,8 +227,29 @@ window.GlowyMascotComponent = (() => {
       }
     }
 
+    function triggerSquish() {
+      stage.classList.remove("click-squish");
+      void stage.offsetWidth;
+      stage.classList.add("click-squish");
+    }
+
+    function triggerPokeKo() {
+      if (currentState !== "idle" && currentState !== "done") return false;
+      clearKo();
+      void stage.offsetWidth;
+      stage.classList.add("poke-ko");
+      koTimer = setTimeout(() => {
+        stage.classList.remove("poke-ko");
+        koTimer = null;
+      }, 1650);
+      return true;
+    }
+
     return {
       setState: applyState,
+      getState: () => currentState,
+      triggerSquish,
+      triggerPokeKo,
     };
   }
 
