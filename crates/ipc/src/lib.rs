@@ -148,6 +148,7 @@ mod tests {
             command: "git status".to_string(),
             working_dir: "C:\\work".to_string(),
             explanation: Some("Check status".to_string()),
+            bypass_sandbox: false,
         };
 
         let decision = send_request(&endpoint, &req).expect("approval roundtrip should succeed");
@@ -175,6 +176,7 @@ mod tests {
             command: "dir".to_string(),
             working_dir: "C:\\work".to_string(),
             explanation: None,
+            bypass_sandbox: false,
         };
 
         let err = send_request(&endpoint, &req).expect_err("missing pipe should fail");

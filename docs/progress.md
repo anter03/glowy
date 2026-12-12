@@ -19,6 +19,7 @@
   - Allowed workspace-less `run_command` payloads to display `(unspecified)` in Glowy instead of falling back to `force_ask`.
 - **Premature `Idle` during long/background commands**: replaced the 90s single inactivity timeout with separate configurable `thinking_watchdog_secs` (`300`s default) and `working_watchdog_secs` (`1800`s default, `0` = disabled) in `config.json`.
 - **Visible `Done` (green) state**: increased `DEFAULT_DONE_HOLD_SECS` from `2`s to `5`s, mapped helper subagent `Stop` (`rootConversationId != conversationId`) to `Idle`, and ranked `Done` above `Thinking` so completed turns always display their green completion hold.
+- **24-hour approval timeout & `BypassSandbox` isolation**: increased default `PreToolUse` timeout to `86400s` (`86340s` internal, configurable via `-ApprovalTimeoutSecs`), added `Wait-Process` + retry + auto-restart to `install-windows.ps1`, and scoped `SessionGrantKey` (`Alt+S`) by `bypass_sandbox` with an `[Outside Sandbox]` card annotation.
 
 ## What Was Built in Milestone 6
 - `scripts/install-windows.ps1` & `scripts/uninstall-windows.ps1`: per-user Windows 11 installer/uninstaller requiring zero administrator privileges, working from both portable GitHub Release zips and local `target\release\` builds, safely merging/removing only `"glowy-gatekeeper"` in `%USERPROFILE%\.gemini\config\hooks.json` (UTF-8 without BOM), with auto-start disabled by default.

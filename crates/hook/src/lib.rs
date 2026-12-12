@@ -56,7 +56,7 @@ impl Default for HookConfig {
             adapter: AdapterKind::Antigravity,
             event: HookEvent::PreToolUse,
             fallback: FallbackMode::ForceAsk,
-            timeout: Duration::from_secs(110),
+            timeout: Duration::from_secs(86_340),
             prompt_mode: PromptMode::Pipe,
             pipe_endpoint: None,
             log_file: None,

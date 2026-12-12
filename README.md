@@ -30,7 +30,7 @@ When **Antigravity** wants to run a shell command, Glowy wakes up, displays the 
 Antigravity's user/workspace `hooks.json` hooks **fail open** on crashes, non-zero exits, invalid JSON, or hook timeouts. Glowy is designed around that invariant:
 
 1. **Never auto-approves on error**: `glowy-hook.exe` wraps its entire execution in `catch_unwind` and always exits with code `0`, emitting strict protojson `{"decision":"force_ask",...}` (or `"deny"` with `--fallback deny`) if Glowy is closed, unreachable, times out, or receives malformed input.
-2. **Internal timeout guard**: `hooks.json` is configured with a `120s` timeout while `glowy-hook.exe` enforces a strictly shorter `110s` internal timeout, ensuring the hook always responds safely before Antigravity can fail open.
+2. **Internal timeout guard**: `hooks.json` is configured with a `86400s` (24-hour) timeout by default (configurable via `-ApprovalTimeoutSecs`) while `glowy-hook.exe` enforces a strictly shorter internal timeout (`86340s`), so approval cards stay open on Glowy without expiring while you step away and still respond safely before Antigravity could ever fail open.
 3. **Plain-text command display**: Full command and working directory are shown without hidden truncation and rendered exclusively via `textContent` (never `innerHTML`) under a strict WebView CSP.
 4. **No network ports**: Hook and app communicate locally over a per-user Windows Named Pipe (`\\.\pipe\glowy-<user-SID>`) with `PIPE_REJECT_REMOTE_CLIENTS` and a protected DACL restricted to the current user SID.
 
@@ -61,6 +61,7 @@ Antigravity's user/workspace `hooks.json` hooks **fail open** on crashes, non-ze
    - `-Matcher "run_command"` (default) — intercept shell commands only (`run_command`). Pass `-Matcher "run_command|write_file|edit_file"` to also gate file edits without prompting on read-only/UI status tools, or `-Matcher "*"` to gate every tool call.
    - `-DisableConflictingHooks` — automatically set `"enabled": false` on any other active `PreToolUse` gatekeepers in `%USERPROFILE%\.gemini\config\hooks.json` (for example `coucou`). Antigravity executes all active `PreToolUse` hooks sequentially: if another closed gatekeeper returns `{"decision":"ask"}`, Antigravity will display a duplicate native permission prompt/toast even after you approve in Glowy.
    - `-Fallback deny` — hard-block commands instead of falling back to Antigravity's native prompt when Glowy is closed.
+   - `-ApprovalTimeoutSecs 86400` — how long Glowy waits for your approval (default 24 hours; internal `glowy-hook` timeout is automatically set 60 seconds shorter to preserve fail-safe guarantees).
    - `-AutoStart` — enable per-user Windows Startup shortcut (disabled by default; can also be toggled anytime from Glowy's right-click menu).
 3. Launch **Glowy** from the Start Menu (or `%LOCALAPPDATA%\Glowy\bin\glowy.exe`).
 4. Open a **new Antigravity conversation** so Antigravity loads the updated `hooks.json`.

@@ -96,6 +96,9 @@ This document records the key architectural, security, and product decisions for
 - **Long builds, background tasks (`Stop.fullyIdle == false`) & `Done` visibility**:
   1. Replaced the fixed 90s watchdog with separate configurable `thinking_watchdog_secs` (default `300`s) and `working_watchdog_secs` (default `1800`s, `0` = disabled) so long builds (`cargo build --release`) and background tasks (`1 task running`) stay in `working` (amber) until completion.
   2. Increased default `done_hold_secs` from `2`s to `5`s, mapped subagent `Stop` completions (`rootConversationId != conversationId` with `fullyIdle: true`) to `idle` so helper subagents clean up without premature `done` flashes, and prioritized `done` above `thinking` (`request > working > done > thinking > idle`) so completed top-level turns are never masked by another tab left in `thinking`.
+- **24-hour fail-safe approval timeout & `BypassSandbox` session-grant isolation**:
+  1. Raised default `PreToolUse` approval timeout from `120s`/`110s` to `86400s` (24h) in `hooks.json` and `86340s` in `glowy-hook` (configurable via `-ApprovalTimeoutSecs` in `install-windows.ps1`, always keeping internal timeout strictly shorter than `hooks.json`).
+  2. Added `bypass_sandbox` to `ApprovalRequest` and `SessionGrantKey` so `Alt+S` (*Approve for session*) on a sandboxed command never silently auto-approves an unsandboxed `BypassSandbox: true` invocation, and annotated `BypassSandbox: true` cards with `[Outside Sandbox]`.
 
 
 

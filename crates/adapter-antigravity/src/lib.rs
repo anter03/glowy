@@ -243,13 +243,25 @@ pub fn parse_pre_tool_use(raw_json: &str) -> Result<ApprovalRequest, AdapterErro
         None => "(workspace)".to_string(),
     };
 
-    let explanation = extract_non_empty_str(&input.tool_call.args, "toolSummary").or_else(|| {
+    let bypass_sandbox = extract_bool(&input.tool_call.args, "BypassSandbox")
+        .or_else(|| extract_bool(&input.tool_call.args, "bypassSandbox"))
+        .unwrap_or(false);
+
+    let base_explanation = extract_non_empty_str(&input.tool_call.args, "toolSummary").or_else(|| {
         if !is_run_command {
             Some(format!("Tool call: {tool_name}"))
         } else {
             None
         }
     });
+    let explanation = if bypass_sandbox {
+        match base_explanation {
+            Some(summary) => Some(format!("[Outside Sandbox] {summary}")),
+            None => Some("[Outside Sandbox] Host execution requested".to_string()),
+        }
+    } else {
+        base_explanation
+    };
 
     let request_id = input
         .tool_call
@@ -271,6 +283,7 @@ pub fn parse_pre_tool_use(raw_json: &str) -> Result<ApprovalRequest, AdapterErro
         command,
         working_dir,
         explanation,
+        bypass_sandbox,
     })
 }
 
@@ -330,6 +343,10 @@ fn extract_non_empty_str(args: &serde_json::Value, key: &str) -> Option<String> 
         .map(str::to_string)
 }
 
+fn extract_bool(args: &serde_json::Value, key: &str) -> Option<bool> {
+    args.get(key).and_then(|v| v.as_bool())
+}
+
 fn format_non_shell_tool(tool_name: &str, args: &serde_json::Value) -> String {
     if args.is_null() {
         return tool_name.to_string();
@@ -380,6 +397,28 @@ mod tests {
         assert_eq!(req.command, "git status");
         assert_eq!(req.working_dir, "C:\\Users\\anton\\Documents\\GitHub\\glowy");
         assert_eq!(req.explanation.as_deref(), Some("Git status check"));
+        assert!(!req.bypass_sandbox);
+
+        let raw_bypass = r#"{
+            "conversationId": "c1",
+            "cwd": "C:\\work",
+            "hookEventName": "PreToolUse",
+            "toolCall": {
+                "id": "toolu_02",
+                "name": "run_command",
+                "args": {
+                    "CommandLine": "git push origin main",
+                    "BypassSandbox": true,
+                    "toolSummary": "Push commit to origin main"
+                }
+            }
+        }"#;
+        let req_bypass = parse_pre_tool_use(raw_bypass).expect("bypass payload should parse");
+        assert!(req_bypass.bypass_sandbox);
+        assert_eq!(
+            req_bypass.explanation.as_deref(),
+            Some("[Outside Sandbox] Push commit to origin main")
+        );
     }
 
     #[test]

@@ -53,30 +53,36 @@ pub struct ApprovalRequest {
     pub command: String,
     pub working_dir: String,
     pub explanation: Option<String>,
+    #[serde(default)]
+    pub bypass_sandbox: bool,
 }
 
 impl ApprovalRequest {
-    /// Returns the strict session-grant key: exact command + exact working directory + exact session.
+    /// Returns the strict session-grant key: exact command + exact working directory +
+    /// exact session + sandbox mode.
     pub fn session_grant_key(&self) -> SessionGrantKey {
         SessionGrantKey {
             agent: self.agent.clone(),
             session_id: self.session_id.clone(),
             command: self.command.clone(),
             working_dir: self.working_dir.clone(),
+            bypass_sandbox: self.bypass_sandbox,
         }
     }
 }
 
 /// Strict key for "Approve for this session" grants.
 ///
-/// Only an identical command in the identical working directory and conversation
-/// matches a previous session grant.
+/// Only an identical command in the identical working directory, conversation,
+/// and sandbox mode matches a previous session grant.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SessionGrantKey {
     pub agent: AgentKind,
     pub session_id: String,
     pub command: String,
     pub working_dir: String,
+    #[serde(default)]
+    pub bypass_sandbox: bool,
 }
 
 /// Decision returned by Glowy or the terminal gatekeeper.
@@ -148,6 +154,7 @@ mod tests {
             command: "cargo test".to_string(),
             working_dir: "C:\\workspace\\glowy".to_string(),
             explanation: Some("Run unit tests".to_string()),
+            bypass_sandbox: false,
         }
     }
 
@@ -163,10 +170,14 @@ mod tests {
         let mut diff_session = base.clone();
         diff_session.session_id = "conv-999".to_string();
 
+        let mut diff_sandbox = base.clone();
+        diff_sandbox.bypass_sandbox = true;
+
         assert_eq!(base.session_grant_key(), sample_request().session_grant_key());
         assert_ne!(base.session_grant_key(), diff_cmd.session_grant_key());
         assert_ne!(base.session_grant_key(), diff_dir.session_grant_key());
         assert_ne!(base.session_grant_key(), diff_session.session_grant_key());
+        assert_ne!(base.session_grant_key(), diff_sandbox.session_grant_key());
     }
 
     #[test]

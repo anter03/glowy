@@ -15,6 +15,8 @@ param(
     [string]$Matcher = "run_command",
     [ValidateSet("force-ask", "deny")]
     [string]$Fallback = "force-ask",
+    [ValidateRange(10, 604800)]
+    [int]$ApprovalTimeoutSecs = 86400,
     [switch]$DisableConflictingHooks,
     [switch]$AutoStart,
     [switch]$NoShortcut
@@ -96,6 +98,13 @@ if ($wasRunning) {
 Copy-FileWithRetry -Source $bins.Glowy -Destination $targetGlowy
 Copy-FileWithRetry -Source $bins.Hook -Destination $targetHook
 
+# Keep internal hook timeout strictly shorter than the hooks.json timeout so
+# glowy-hook always emits a safe fallback before Antigravity could fail open.
+$internalTimeoutSecs = [Math]::Max(5, $ApprovalTimeoutSecs - 60)
+if ($internalTimeoutSecs -ge $ApprovalTimeoutSecs) {
+    $internalTimeoutSecs = [Math]::Max(1, $ApprovalTimeoutSecs - 5)
+}
+
 # Build the Antigravity hook group pointing to the fixed per-user hook binary.
 $quotedHook = "`"$targetHook`""
 $glowyHookGroup = [ordered]@{
@@ -120,8 +129,8 @@ $glowyHookGroup = [ordered]@{
             hooks   = @(
                 [ordered]@{
                     type    = "command"
-                    command = "$quotedHook --agent antigravity --event PreToolUse --fallback $Fallback --timeout-secs 110"
-                    timeout = 120
+                    command = "$quotedHook --agent antigravity --event PreToolUse --fallback $Fallback --timeout-secs $internalTimeoutSecs"
+                    timeout = $ApprovalTimeoutSecs
                 }
             )
         }
@@ -241,7 +250,7 @@ if ($wasRunning) {
 Write-Host ""
 Write-Host "Glowy installed successfully (per-user, no admin rights required)."
 Write-Host "  Binaries : $binDir"
-Write-Host "  Hooks    : $HooksPath (PreToolUse matcher: $Matcher)"
+Write-Host "  Hooks    : $HooksPath (PreToolUse matcher: $Matcher, timeout: ${ApprovalTimeoutSecs}s)"
 Write-Host "  AutoStart: $(if ($AutoStart) { 'Enabled' } else { 'Disabled (toggle via right-click menu)' })"
 if ($wasRunning) {
     Write-Host "  Status   : Glowy restarted automatically."

@@ -149,6 +149,7 @@ mod tests {
             command: cmd.to_string(),
             working_dir: dir.to_string(),
             explanation: None,
+            bypass_sandbox: false,
         }
     }
 

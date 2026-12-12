@@ -21,8 +21,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "..\\target\\debug\\glowy-hook.exe --agent antigravity --event PreToolUse --fallback force-ask --timeout-secs 110",
-            "timeout": 120
+            "command": "..\\target\\debug\\glowy-hook.exe --agent antigravity --event PreToolUse --fallback force-ask --timeout-secs 86340",
+            "timeout": 86400
           }
         ]
       }
