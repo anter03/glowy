@@ -208,18 +208,37 @@ pub fn parse_pre_tool_use(raw_json: &str) -> Result<ApprovalRequest, AdapterErro
     }
 
     let tool_name = input.tool_call.name.trim().to_string();
-    let action = if tool_name == "run_command" {
+    let is_run_command = tool_name == "run_command";
+    let action = if is_run_command {
         ActionKind::RunCommand
     } else {
         ActionKind::Other(tool_name.clone())
     };
 
-    let command = extract_command(&input.tool_call.args).ok_or(AdapterError::MissingCommand)?;
+    let command = if is_run_command {
+        extract_command(&input.tool_call.args).ok_or(AdapterError::MissingCommand)?
+    } else {
+        extract_command(&input.tool_call.args)
+            .unwrap_or_else(|| format_non_shell_tool(&tool_name, &input.tool_call.args))
+    };
 
-    let working_dir = extract_working_dir(&input.tool_call.args, input.cwd.as_deref(), &input.workspace_paths)
-        .ok_or(AdapterError::MissingWorkingDir)?;
+    let working_dir = match extract_working_dir(
+        &input.tool_call.args,
+        input.cwd.as_deref(),
+        &input.workspace_paths,
+    ) {
+        Some(dir) => dir,
+        None if is_run_command => return Err(AdapterError::MissingWorkingDir),
+        None => "(workspace)".to_string(),
+    };
 
-    let explanation = extract_non_empty_str(&input.tool_call.args, "toolSummary");
+    let explanation = extract_non_empty_str(&input.tool_call.args, "toolSummary").or_else(|| {
+        if !is_run_command {
+            Some(format!("Tool call: {tool_name}"))
+        } else {
+            None
+        }
+    });
 
     let request_id = input
         .tool_call
@@ -298,6 +317,26 @@ fn extract_non_empty_str(args: &serde_json::Value, key: &str) -> Option<String> 
         .and_then(|v| v.as_str())
         .filter(|s| !s.trim().is_empty())
         .map(str::to_string)
+}
+
+fn format_non_shell_tool(tool_name: &str, args: &serde_json::Value) -> String {
+    if args.is_null() {
+        return tool_name.to_string();
+    }
+    if let Some(map) = args.as_object() {
+        if map.is_empty() {
+            return tool_name.to_string();
+        }
+        if let Some(path) = extract_non_empty_str(args, "Path")
+            .or_else(|| extract_non_empty_str(args, "path"))
+        {
+            return format!("{tool_name} {path}");
+        }
+    }
+    match serde_json::to_string(args) {
+        Ok(compact) => format!("{tool_name} {compact}"),
+        Err(_) => tool_name.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -415,5 +454,37 @@ mod tests {
         let stop_bg = r#"{"conversationId":"c1","hookEventName":"Stop","terminationReason":"NO_TOOL_CALL","fullyIdle":false}"#;
         let ev = parse_state_event(stop_bg, HookEvent::Stop).unwrap();
         assert_eq!(ev.state, MascotState::Working);
+    }
+
+    #[test]
+    fn parses_non_shell_tool_calls_cleanly() {
+        let edit_payload = r#"{
+            "conversationId": "c1",
+            "cwd": "C:\\work",
+            "hookEventName": "PreToolUse",
+            "toolCall": {
+                "id": "t2",
+                "name": "edit_file",
+                "args": { "Path": "C:\\work\\README.md" }
+            }
+        }"#;
+        let req = parse_pre_tool_use(edit_payload).expect("non-shell tool should parse");
+        assert_eq!(req.tool_name, "edit_file");
+        assert_eq!(req.command, "edit_file C:\\work\\README.md");
+        assert_eq!(req.explanation.as_deref(), Some("Tool call: edit_file"));
+
+        let steps_payload = r#"{
+            "conversationId": "c1",
+            "hookEventName": "PreToolUse",
+            "toolCall": {
+                "id": "t3",
+                "name": "update_steps",
+                "args": { "steps": [{"title": "Build", "status": "in_progress"}] }
+            }
+        }"#;
+        let req2 = parse_pre_tool_use(steps_payload).expect("update_steps should parse");
+        assert_eq!(req2.tool_name, "update_steps");
+        assert!(req2.command.starts_with("update_steps "));
+        assert_eq!(req2.working_dir, "(workspace)");
     }
 }

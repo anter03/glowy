@@ -13,6 +13,7 @@
   const statusSub = document.getElementById("status-sub");
 
   const requestView = document.getElementById("request-view");
+  const alertTitle = requestView.querySelector(".alert-title");
   const explanationBlock = document.getElementById("explanation-block");
   const fieldExplanation = document.getElementById("field-explanation");
   const fieldWorkingDir = document.getElementById("field-working-dir");
@@ -110,6 +111,10 @@
     brandTitle.textContent = `Glowy \u2022 ${current.agent} Gatekeeper`;
     statusPill.textContent =
       count === 1 ? "PERMISSION REQUEST" : `PERMISSION REQUEST (${count})`;
+    alertTitle.textContent =
+      current.toolName && current.toolName !== "run_command"
+        ? `Tool approval required (${current.toolName})`
+        : "Command approval required";
 
     fieldWorkingDir.textContent = current.workingDir;
     fieldCommand.textContent = current.command;

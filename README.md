@@ -21,7 +21,7 @@ When **Antigravity** wants to run a shell command, Glowy wakes up, displays the 
   - `Alt+S` — Approve for this session (**strictly** matched on the exact tuple: agent + conversation + identical command + identical working directory)
   - `Alt+N` — Deny command
   - Shortcuts are registered via Win32 `RegisterHotKey` **only** while a request is pending and immediately unregistered afterward so they never collide with your IDE.
-- **Right-click menu**: *Reimposta posizione* (Reset position) and *Esci* (Quit).
+- **Right-click menu**: *Avvia con Windows* (per-user Startup toggle, disabled by default), *Reimposta posizione* (Reset position), and *Esci* (Quit).
 
 ---
 
@@ -57,7 +57,10 @@ Antigravity's user/workspace `hooks.json` hooks **fail open** on crashes, non-ze
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
    ```
-   *(Pass `-Fallback deny` if you prefer hard blocks instead of Antigravity's native prompt when Glowy is closed.)*
+   Optional flags:
+   - `-Matcher "*"` — intercept **all** Antigravity tool calls (recommended if you keep Antigravity in *Request Review* mode so non-shell tools like `edit_file` or `update_steps` also route through Glowy). Default is `run_command`. *(Note: Antigravity's current `PreToolUse` hook runs before its internal permission engine and does not expose a separate `PermissionRequest` event yet.)*
+   - `-Fallback deny` — hard-block commands instead of falling back to Antigravity's native prompt when Glowy is closed.
+   - `-AutoStart` — enable per-user Windows Startup shortcut (disabled by default; can also be toggled anytime from Glowy's right-click menu).
 3. Launch **Glowy** from the Start Menu (or `%LOCALAPPDATA%\Glowy\bin\glowy.exe`).
 4. Open a **new Antigravity conversation** so Antigravity loads the updated `hooks.json`.
 

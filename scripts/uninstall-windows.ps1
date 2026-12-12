@@ -45,14 +45,19 @@ if (Test-Path $HooksPath) {
     }
 }
 
-# 3. Remove Start Menu shortcut (ignore if Start Menu folder is restricted).
-try {
-    $shortcutPath = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Glowy.lnk"
-    if (Test-Path $shortcutPath) {
-        Remove-Item -Force $shortcutPath -ErrorAction SilentlyContinue
+# 3. Remove Start Menu & Startup shortcuts (ignore if folders are restricted).
+foreach ($rel in @(
+    "Microsoft\Windows\Start Menu\Programs\Glowy.lnk",
+    "Microsoft\Windows\Start Menu\Programs\Startup\Glowy.lnk"
+)) {
+    try {
+        $shortcutPath = Join-Path $env:APPDATA $rel
+        if (Test-Path $shortcutPath) {
+            Remove-Item -Force $shortcutPath -ErrorAction SilentlyContinue
+        }
+    } catch {
+        # Non-fatal on restricted environments.
     }
-} catch {
-    # Non-fatal on restricted environments.
 }
 
 # 4. Remove installed binaries (and optionally user config).

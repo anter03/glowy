@@ -82,6 +82,11 @@ This document records the key architectural, security, and product decisions for
 - **Clean uninstall (`scripts/uninstall-windows.ps1`)**: Removes only `"glowy-gatekeeper"` from `hooks.json`, deletes the Start Menu shortcut and `bin\`, and preserves `config.json` unless `-RemoveConfig` is passed.
 - **CI/CD**: `.github/workflows/ci.yml` runs `cargo test --workspace` and release builds on `windows-latest`; `.github/workflows/release.yml` packages `glowy-<tag>-windows-x64.zip` + `SHA256SUMS.txt` and publishes a GitHub Release on `v*.*.*` tags.
 
+## ADR-014: Multi-Tool PreToolUse Support & Per-User Windows Auto-Start
+- **Antigravity hook scope**: Antigravity currently exposes `PreToolUse` (which fires before internal permission evaluation without indicating whether the app would prompt) rather than a dedicated `PermissionRequest` hook. `crates/adapter-antigravity` now formats both `run_command` and non-shell tool calls (`edit_file`, `write_file`, `update_steps`, etc.) cleanly in plain text, and `scripts/install-windows.ps1` exposes `-Matcher` (default `run_command`; `-Matcher "*"` for *Request Review* users).
+- **Per-user auto-start**: Disabled by default. Users can toggle it via Glowy's right-click menu (*Avvia con Windows*) or pass `-AutoStart` to `install-windows.ps1`, managed strictly via `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Glowy.lnk` (no admin rights, no registry edits, cleaned up by `uninstall-windows.ps1`).
+
+
 
 
 

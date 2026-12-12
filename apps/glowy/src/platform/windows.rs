@@ -3,8 +3,13 @@
 
 use super::{HotkeyAction, MonitorRect};
 use std::ffi::c_void;
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::Command;
 use std::ptr;
 use std::sync::mpsc;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 type Bool = i32;
 type Dword = u32;
@@ -273,4 +278,70 @@ impl Drop for HotkeyController {
             }
         }
     }
+}
+
+fn startup_shortcut_path() -> Option<PathBuf> {
+    let app_data = std::env::var_os("APPDATA")?;
+    Some(
+        PathBuf::from(app_data)
+            .join("Microsoft")
+            .join("Windows")
+            .join("Start Menu")
+            .join("Programs")
+            .join("Startup")
+            .join("Glowy.lnk"),
+    )
+}
+
+/// Returns true if the per-user Windows Startup shortcut for Glowy exists.
+pub fn is_auto_start_enabled() -> bool {
+    startup_shortcut_path()
+        .map(|p| p.exists())
+        .unwrap_or(false)
+}
+
+/// Enables or disables per-user Windows auto-start via the Startup folder shortcut
+/// (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Glowy.lnk`).
+/// Requires no administrator privileges and touches no registry keys.
+pub fn set_auto_start(enabled: bool) -> Result<(), String> {
+    let shortcut = startup_shortcut_path()
+        .ok_or_else(|| "APPDATA environment variable is not set".to_string())?;
+
+    if !enabled {
+        if shortcut.exists() {
+            std::fs::remove_file(&shortcut)
+                .map_err(|e| format!("failed to remove startup shortcut: {e}"))?;
+        }
+        return Ok(());
+    }
+
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("failed to resolve current executable path: {e}"))?;
+    let work_dir = exe
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+
+    let esc = |p: &std::path::Path| p.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{}'); \
+         $s.TargetPath = '{}'; \
+         $s.WorkingDirectory = '{}'; \
+         $s.Description = 'Glowy - AI Agent Gatekeeper'; \
+         $s.Save()",
+        esc(&shortcut),
+        esc(&exe),
+        esc(&work_dir),
+    );
+
+    let status = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map_err(|e| format!("failed to launch PowerShell for startup shortcut: {e}"))?;
+
+    if !status.success() {
+        return Err(format!("PowerShell exited with status {status}"));
+    }
+    Ok(())
 }

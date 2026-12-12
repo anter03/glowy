@@ -27,3 +27,11 @@ impl HotkeyController {
 
     pub fn set_active(&self, _active: bool) {}
 }
+
+pub fn is_auto_start_enabled() -> bool {
+    false
+}
+
+pub fn set_auto_start(_enabled: bool) -> Result<(), String> {
+    Err("auto-start is currently only implemented for Windows".to_string())
+}

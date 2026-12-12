@@ -12,8 +12,10 @@
 param(
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Glowy"),
     [string]$HooksPath = (Join-Path $env:USERPROFILE ".gemini\config\hooks.json"),
+    [string]$Matcher = "run_command",
     [ValidateSet("force-ask", "deny")]
     [string]$Fallback = "force-ask",
+    [switch]$AutoStart,
     [switch]$NoShortcut
 )
 
@@ -86,7 +88,7 @@ $glowyHookGroup = [ordered]@{
     )
     PreToolUse    = @(
         [ordered]@{
-            matcher = "run_command"
+            matcher = $Matcher
             hooks   = @(
                 [ordered]@{
                     type    = "command"
@@ -151,12 +153,30 @@ if (-not $NoShortcut) {
     }
 }
 
+# Optional per-user Windows Startup shortcut (disabled by default unless -AutoStart is passed).
+if ($AutoStart) {
+    try {
+        $startupDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup"
+        if (Test-Path $startupDir) {
+            $startupShortcut = Join-Path $startupDir "Glowy.lnk"
+            $shell = New-Object -ComObject WScript.Shell
+            $shortcut = $shell.CreateShortcut($startupShortcut)
+            $shortcut.TargetPath = $targetGlowy
+            $shortcut.WorkingDirectory = $binDir
+            $shortcut.Description = "Glowy - AI Agent Gatekeeper"
+            $shortcut.Save()
+        }
+    } catch {
+        Write-Warning "Could not enable Windows auto-start (continuing): $_"
+    }
+}
+
 Write-Host ""
 Write-Host "Glowy installed successfully (per-user, no admin rights required)."
 Write-Host "  Binaries : $binDir"
-Write-Host "  Hooks    : $HooksPath"
+Write-Host "  Hooks    : $HooksPath (PreToolUse matcher: $Matcher)"
+Write-Host "  AutoStart: $(if ($AutoStart) { 'Enabled' } else { 'Disabled (toggle via right-click menu)' })"
 Write-Host ""
 Write-Host "Next steps:"
 Write-Host "  1. Launch Glowy from the Start Menu or run: `"$targetGlowy`""
 Write-Host "  2. Open a NEW Antigravity conversation to activate the hooks."
-Write-Host "  (Auto-start with Windows is disabled by default.)"

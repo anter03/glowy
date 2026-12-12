@@ -14,8 +14,9 @@ use glowy_protocol::{
     ApprovalDecision, ApprovalRequest, IpcRequest, IpcResponse, MascotState, StateEvent,
 };
 use platform::{
-    all_work_areas, compute_card_position, default_mascot_position, is_rect_visible_on_any_monitor,
-    primary_work_area, HotkeyAction, HotkeyController,
+    all_work_areas, compute_card_position, default_mascot_position, is_auto_start_enabled,
+    is_rect_visible_on_any_monitor, primary_work_area, set_auto_start, HotkeyAction,
+    HotkeyController,
 };
 use queue::{ApprovalQueue, EnqueueOutcome, QueueSnapshot, UserAction};
 use state::{EffectiveStatus, SessionTracker};
@@ -23,7 +24,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
+use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
 
 const EVENT_QUEUE_UPDATED: &str = "queue-updated";
@@ -152,6 +153,10 @@ fn show_mascot_menu(app: AppHandle) -> Result<(), String> {
     let Some(mascot) = app.get_webview_window("mascot") else {
         return Ok(());
     };
+    let autostart_item = CheckMenuItemBuilder::with_id("toggle_autostart", "Avvia con Windows")
+        .checked(is_auto_start_enabled())
+        .build(&app)
+        .map_err(|e| e.to_string())?;
     let reset_item = MenuItemBuilder::with_id("reset_position", "Reimposta posizione")
         .build(&app)
         .map_err(|e| e.to_string())?;
@@ -159,6 +164,7 @@ fn show_mascot_menu(app: AppHandle) -> Result<(), String> {
         .build(&app)
         .map_err(|e| e.to_string())?;
     let menu = MenuBuilder::new(&app)
+        .item(&autostart_item)
         .item(&reset_item)
         .separator()
         .item(&quit_item)
@@ -384,6 +390,12 @@ pub fn run() {
             show_mascot_menu,
         ])
         .on_menu_event(|app, event| match event.id().as_ref() {
+            "toggle_autostart" => {
+                let next = !is_auto_start_enabled();
+                if let Err(err) = set_auto_start(next) {
+                    eprintln!("Failed to update Windows auto-start: {err}");
+                }
+            }
             "reset_position" => {
                 let state = app.state::<AppState>();
                 reset_mascot_to_default(app, &state.config_path);
