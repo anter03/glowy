@@ -13,14 +13,9 @@
 - Tauri v2: `tauri 2.13.0` compiled natively via `cargo` (vanilla HTML/CSS/JS frontend, no `node_modules`)
 
 ## What Was Built in Milestone 5
-- Archived original videos and clips in `assets-archive/v1-dark-bg/` and `assets-archive/v2-magenta-bg/`.
-- Extracted and RGB chroma-keyed 5 transparent seamless ping-pong animated WebP clips (`224×224`, 18 fps, no audio) from the v2 magenta-screen reel into `apps/glowy/ui/assets/`:
-  - `idle.webp` (0.10s – 1.80s ping-pong)
-  - `thinking.webp` (2.35s – 3.80s ping-pong)
-  - `working.webp` (4.15s – 5.75s ping-pong)
-  - `request.webp` (6.50s – 7.85s ping-pong, tightened coral key)
-  - `done.webp` (8.30s – 9.90s ping-pong)
-- Replaced only `apps/glowy/ui/mascot-component.js` and `mascot.css` to preload all 5 WebP sprites for instant zero-flicker state switches (with colored-orb fallback on error).
+- Archived AI video experiments and WebP clips in `assets-archive/v1-dark-bg/` and `assets-archive/v2-magenta-bg/`.
+- Built a single consistent 2.5D glossy layered SVG flame-ghost mascot (`apps/glowy/ui/mascot-component.js` + `mascot.css`) with native 60 fps seamless animations for all 5 states (`idle`, `thinking`, `working`, `request`, `done`), smooth 350ms color/glow transitions, zero chroma-key halos, and `prefers-reduced-motion` support.
+- Added `cargo:rerun-if-changed=ui` in `apps/glowy/build.rs` so frontend updates always rebuild cleanly.
 - Resized `mascot` overlay window to `112×112` px (`apps/glowy/tauri.conf.json`).
 - Restyled the approval/status card (`apps/glowy/ui/index.html`, `styles.css`, `app.js`) with the Glow Design System (Dark Glass tokens, unified monospace Directory + Command panel with hover Copy button, semantic state glow pills, working shimmer bar, and `prefers-reduced-motion` support; English UI).
 
