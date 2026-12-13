@@ -31,7 +31,7 @@ fn run_hook(args: &[&str], stdin_data: &str) -> (i32, String) {
 fn valid_payload() -> &'static str {
     r#"{
         "conversationId": "conv-e2e-1",
-        "cwd": "C:\\Users\\anton\\Documents\\GitHub\\glowy",
+        "cwd": "C:\\workspace\\glowy",
         "hookEventName": "PreToolUse",
         "toolCall": {
             "id": "toolu_e2e_1",

@@ -427,7 +427,7 @@ mod tests {
     fn valid_payload() -> &'static str {
         r#"{
             "conversationId": "conv-42",
-            "cwd": "C:\\Users\\anton\\Documents\\GitHub\\glowy",
+            "cwd": "C:\\workspace\\glowy",
             "hookEventName": "PreToolUse",
             "toolCall": {
                 "id": "toolu_42",

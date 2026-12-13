@@ -440,9 +440,9 @@ mod tests {
     fn parses_valid_run_command_payload() {
         let raw = r#"{
             "conversationId": "ec33ebf9-0cba-4100-8142-c61503f6c587",
-            "workspacePaths": ["C:\\Users\\anton\\Documents\\GitHub\\glowy"],
+            "workspacePaths": ["C:\\workspace\\glowy"],
             "hookEventName": "PreToolUse",
-            "cwd": "C:\\Users\\anton\\Documents\\GitHub\\glowy",
+            "cwd": "C:\\workspace\\glowy",
             "stepIdx": 19,
             "toolCall": {
                 "id": "toolu_01",
@@ -460,7 +460,7 @@ mod tests {
         assert_eq!(req.session_id, "ec33ebf9-0cba-4100-8142-c61503f6c587");
         assert_eq!(req.action, ActionKind::RunCommand);
         assert_eq!(req.command, "git status");
-        assert_eq!(req.working_dir, "C:\\Users\\anton\\Documents\\GitHub\\glowy");
+        assert_eq!(req.working_dir, "C:\\workspace\\glowy");
         assert_eq!(req.explanation.as_deref(), Some("Git status check"));
         assert!(!req.bypass_sandbox);
         let hint = req.window_hint.as_ref().expect("window_hint should be populated");
