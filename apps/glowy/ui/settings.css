@@ -575,6 +575,100 @@ body {
   padding: 10px 6px;
 }
 
+/* Allowlist Rules */
+.rules-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rule-add-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.text-input,
+.select-input {
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--border-glass);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 0 9px;
+  outline: none;
+}
+
+.text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.select-input {
+  font-family: var(--font-ui);
+}
+
+.text-input:focus,
+.select-input:focus {
+  border-color: var(--accent-border);
+}
+
+.rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rule-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+}
+
+.switch-sm {
+  width: 32px;
+  height: 18px;
+}
+
+.switch-sm .slider::before {
+  width: 12px;
+  height: 12px;
+}
+
+.switch-sm input:checked + .slider::before {
+  transform: translateX(14px);
+}
+
+.rule-kind {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-border);
+}
+
+.rule-pattern {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .hidden {
   display: none !important;
 }

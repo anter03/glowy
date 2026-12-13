@@ -1,5 +1,6 @@
 //! Per-user persistent configuration stored in `%LOCALAPPDATA%\Glowy\config.json`.
 
+use crate::rules::AllowlistRule;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -92,6 +93,9 @@ pub struct UserConfig {
     /// Default: false.
     #[serde(default = "default_delegate_outside_sandbox")]
     pub delegate_outside_sandbox: bool,
+    /// Strictly opt-in local allowlist rules (empty by default).
+    #[serde(default)]
+    pub allowlist_rules: Vec<AllowlistRule>,
 }
 
 impl UserConfig {
@@ -102,6 +106,10 @@ impl UserConfig {
         if self.mascot_skin.trim().is_empty() {
             self.mascot_skin = DEFAULT_MASCOT_SKIN.to_string();
         }
+        for rule in &mut self.allowlist_rules {
+            rule.pattern = rule.pattern.trim().to_string();
+        }
+        self.allowlist_rules.retain(|r| !r.pattern.is_empty());
         self
     }
 }
@@ -119,6 +127,7 @@ impl Default for UserConfig {
             mascot_size: DEFAULT_MASCOT_SIZE,
             mascot_skin: DEFAULT_MASCOT_SKIN.to_string(),
             delegate_outside_sandbox: DEFAULT_DELEGATE_OUTSIDE_SANDBOX,
+            allowlist_rules: Vec::new(),
         }
     }
 }
@@ -182,6 +191,7 @@ mod tests {
             mascot_size: 136,
             mascot_skin: "classic".to_string(),
             delegate_outside_sandbox: true,
+            allowlist_rules: Vec::new(),
         };
         save_config(&path, &cfg).expect("save should succeed");
         assert_eq!(load_config(&path), cfg);

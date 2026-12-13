@@ -124,6 +124,7 @@ extern "system" {
     fn ShowWindow(h_wnd: Handle, n_cmd_show: i32) -> Bool;
     fn BringWindowToTop(h_wnd: Handle) -> Bool;
     fn SetForegroundWindow(h_wnd: Handle) -> Bool;
+    fn GetCursorPos(lp_point: *mut Point) -> Bool;
 }
 
 #[link(name = "kernel32")]
@@ -137,6 +138,17 @@ extern "system" {
         lpdw_size: *mut Dword,
     ) -> Bool;
     fn CloseHandle(h_object: Handle) -> Bool;
+}
+
+/// Returns the current cursor position in physical screen coordinates.
+pub fn cursor_screen_pos() -> Option<(i32, i32)> {
+    let mut pt = Point::default();
+    let ok = unsafe { GetCursorPos(&mut pt) };
+    if ok != 0 {
+        Some((pt.x, pt.y))
+    } else {
+        None
+    }
 }
 
 pub fn primary_work_area() -> MonitorRect {

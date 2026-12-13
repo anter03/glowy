@@ -2,6 +2,7 @@
 //! plus strict per-session command grants.
 
 use crate::risk::{assess_command_risk, RiskAssessment};
+use crate::rules::{find_matching_rule, AllowlistRule};
 use glowy_protocol::{AgentKind, ApprovalDecision, ApprovalRequest, SessionGrantKey, WindowHint};
 use serde::Serialize;
 use std::collections::{HashSet, VecDeque};
@@ -82,6 +83,9 @@ struct PendingItem {
 
 pub enum EnqueueOutcome {
     AutoApprovedBySession,
+    AutoApprovedByRule {
+        rule_pattern: String,
+    },
     Queued {
         #[allow(dead_code)]
         queue_id: u64,
@@ -126,10 +130,26 @@ impl ApprovalQueue {
         }
     }
 
+    #[allow(dead_code)]
     pub fn enqueue(&mut self, request: ApprovalRequest) -> EnqueueOutcome {
+        self.enqueue_with_rules(request, &[])
+    }
+
+    pub fn enqueue_with_rules(
+        &mut self,
+        request: ApprovalRequest,
+        rules: &[AllowlistRule],
+    ) -> EnqueueOutcome {
         if self.session_grants.contains(&request.session_grant_key()) {
             self.record_history(&request, "auto_session");
             return EnqueueOutcome::AutoApprovedBySession;
+        }
+
+        if let Some(rule) = find_matching_rule(rules, &request) {
+            self.record_history(&request, "auto_rule");
+            return EnqueueOutcome::AutoApprovedByRule {
+                rule_pattern: rule.pattern.clone(),
+            };
         }
 
         self.next_id += 1;

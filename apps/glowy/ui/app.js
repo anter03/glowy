@@ -177,6 +177,8 @@
         return { label: "Session", cls: "cc-badge-session" };
       case "auto_session":
         return { label: "Auto", cls: "cc-badge-session" };
+      case "auto_rule":
+        return { label: "Rule", cls: "cc-badge-session" };
       case "denied":
         return { label: "Denied", cls: "cc-badge-deny" };
       case "handoff":

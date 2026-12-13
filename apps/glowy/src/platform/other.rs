@@ -39,3 +39,7 @@ pub fn set_auto_start(_enabled: bool) -> Result<(), String> {
 pub fn focus_agent_window(_hint: &glowy_protocol::WindowHint) -> Result<bool, String> {
     Ok(false)
 }
+
+pub fn cursor_screen_pos() -> Option<(i32, i32)> {
+    None
+}

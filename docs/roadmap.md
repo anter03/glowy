@@ -15,9 +15,9 @@ This document tracks prioritized post-Milestone 9 improvements for Glowy so idea
 - **Agent-Neutral Host-Confirmation Notices**: Explicit warning in the approval card when `bypass_sandbox == true` and explicit `Working` detail + tooltip (`Executing — check {Agent} if host confirmation appears...`) until `PostToolUse`.
 - **Agent-Neutral Window Focus (`Open {Agent}`)**: Optional `WindowHint` in `crates/protocol` populated by adapters, isolated Win32 window scoring/focus in `platform/windows.rs`, 1-click mascot focus on `Done`, plus `Open {Agent}` button in Control Center, mascot context menu, and System Tray.
 
-## Milestone 13 — Persistent Opt-In Allowlist & Expiring Session Grants
-- Dedicated **Rules** tab in Settings for user-curated, exact/prefix read-only allowlist rules (e.g., `git status`, `git diff`, `cargo test`), strictly opt-in and 1-click revocable.
-- Optional TTL expiration for `Alt+S` session grants (e.g. 30m / 60m / Until restart).
+## Milestone 13 — Persistent Opt-In Allowlist (`Settings → Rules`) & Reliable Mascot Drag *(Completed)*
+- Dedicated **Rules** tab in Settings for user-curated `Exact`/`Prefix` read-only allowlist rules with 1-click recommended presets (`git status`, `git diff`, `git log`, `cargo test`, `cargo check`, `cargo clippy`, `Get-Date`), strictly opt-in, 1-click toggleable/deletable, and guarded against `BypassSandbox` and shell chaining/piping/redirection (`&&`, `||`, `;`, `|`, `>`, `<`, `$(`, backticks).
+- Replaced `WM_NCLBUTTONDOWN` drag with `setPointerCapture` + Win32 `GetCursorPos` for reliable mascot dragging.
 
 ## Milestone 14 — Custom Mascot Skins (`%LOCALAPPDATA%\Glowy\skins\`)
 - Dynamic skin pack loader reading custom sprite sets (`idle/thinking/working/request/done.webp` or `.png`) from `%LOCALAPPDATA%\Glowy\skins\<pack>\` and exposing them live in Settings → **Appearance & Skins**.

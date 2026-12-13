@@ -48,7 +48,7 @@ Floats above the system clock by default, draggable across multi-monitor setups,
 ### 3. Dark Glass Control Center (on Mascot Click)
 Clicking Glowy outside of an active approval request opens a compact Control Center:
 - **Live elapsed timer**: Shows how long the agent has been in `Working` or `Thinking` (e.g. `Working · 2m 14s`).
-- **Recent history tab**: In-memory circular log of the last **20** resolved commands (never written to disk for privacy), with outcome badges (`Approved`, `Session`, `Auto`, `Denied`, `Host`), timestamps, click-to-expand full command & directory, and a **Copy** button.
+- **Recent history tab**: In-memory circular log of the last **20** resolved commands (never written to disk for privacy), with outcome badges (`Approved`, `Session`, `Auto`, `Rule`, `Handoff`, `Denied`, `Host`), timestamps, click-to-expand full command & directory, and a **Copy** button.
 - **Session Grants tab**: Lists all active `Alt+S` grants so you can **Revoke** any individual grant or **Revoke all** without restarting Glowy.
 - **Quick controls & Open `{Agent}`**: 1-click **Open `{Agent}`** focus button (also in the mascot right-click menu and System Tray), **Mute** toggle, and **Settings** gear icon in the header; auto-hides when clicking outside or pressing `Esc` (while active approval requests always stay pinned).
 - **Native Windows System Tray**: Left-click to toggle the Control Center, double-click or use *Show / Hide mascot* to hide the floating mascot during screen sharing/calls while keeping gatekeeper protection active.
@@ -60,6 +60,7 @@ Clicking Glowy outside of an active approval request opens a compact Control Cen
 ### 5. Dedicated Settings Window (Live Reload, Skin-Ready)
 Open **Settings...** from the right-click menu or the card gear icon to open a dedicated Dark Glass Settings window (`580×452`) where all changes apply **immediately without restarting Glowy**:
 - **General**: *Start with Windows* toggle, *Delegate outside-sandbox commands to agent* toggle (replaces Approve with `Open {Agent}` → `force_ask` + window focus to avoid double prompts in *Request Review* mode), `Done` hold duration (`3s` / `5s` / `10s` / `Until click`), `Working` watchdog (`15m` / `30m` / `1h` / `Off`), `Thinking` watchdog (`5m` / `10m` / `Off`).
+- **Rules**: Strictly opt-in local allowlist (`Exact` or word-boundary `Prefix` rules) with 1-click **Add recommended presets** (`git status`, `git diff`, `git log`, `cargo test`, `cargo check`, `cargo clippy`, `Get-Date`) and custom rules. Rules never auto-approve `BypassSandbox` commands or commands containing shell chaining, piping, or redirection (`&&`, `||`, `;`, `|`, `>`, `<`, `$(`, backticks).
 - **Sounds**: Master enable/mute toggle, volume slider (`0–100%`), *Chime on Done* toggle, and live preview buttons (`Test Request`, `Test Done`, `Test Poke`).
 - **Appearance & Skins**: Live mascot size (`Small 88px` / `Normal 112px` / `Large 136px`), *Reset position above clock*, and an extensible skin selector ready for future mascot packs.
 - **Status & Hook Diagnostics**: Antigravity hook health panel (install state, `PreToolUse` matcher, approval timeout, conflicting hook detection, `config.json` path) plus a 1-click toggle for `%LOCALAPPDATA%\Glowy\hook-debug.enabled`, live viewer for the latest 15 `hook-debug.jsonl` entries (strictly via `textContent`), and **Refresh / Clear log** controls.
@@ -151,7 +152,8 @@ User preferences are stored in `%LOCALAPPDATA%\Glowy\config.json` (and can all b
   "sound_on_done": true,
   "mascot_size": 112,
   "mascot_skin": "classic",
-  "delegate_outside_sandbox": false
+  "delegate_outside_sandbox": false,
+  "allowlist_rules": []
 }
 ```
 
@@ -167,6 +169,7 @@ User preferences are stored in `%LOCALAPPDATA%\Glowy\config.json` (and can all b
 | `mascot_size` | `112` | Mascot overlay size in px (`88`, `112`, or `136`, clamped `72–160`) |
 | `mascot_skin` | `"classic"` | Active mascot skin identifier (extensible for future skin packs) |
 | `delegate_outside_sandbox` | `false` | Replace Approve with `Open {Agent}` (`force_ask` + focus) on `BypassSandbox` requests |
+| `allowlist_rules` | `[]` | Strictly opt-in `Exact`/`Prefix` auto-approve rules (never matches `BypassSandbox` or shell chaining) |
 
 ### Avoiding Duplicate Prompts or Native Antigravity Toasts
 - **Disable other `PreToolUse` hooks**: Ensure no other gatekeeper hook (e.g. `coucou`) is enabled in `%USERPROFILE%\.gemini\config\hooks.json` (`.\install-windows.ps1 -DisableConflictingHooks`). With conflicting hooks disabled, sandboxed commands and file edits approved in Glowy execute immediately (~100 ms) with zero native Antigravity prompts or toasts.
@@ -194,6 +197,7 @@ glowy/
 ├── apps/glowy/                # Tauri v2 app (FIFO queue, history, state machine, vanilla UI)
 │   ├── src/diagnostics.rs     # Opt-in hook-debug.enabled toggle & hook-debug.jsonl reader
 │   ├── src/risk.rs            # Local deterministic command risk highlighter
+│   ├── src/rules.rs           # Opt-in allowlist rules with shell-chaining & sandbox guards
 │   ├── src/platform/          # OS-isolated monitors, Startup shortcut, hotkeys & window focus
 │   └── ui/
 │       ├── mascot-component.js # Isolated 60 fps mascot rig, SVG VFX & click/KO animations

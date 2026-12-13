@@ -7,6 +7,7 @@
   const navItems = Array.from(document.querySelectorAll(".nav-item"));
   const panels = {
     general: document.getElementById("sec-general"),
+    rules: document.getElementById("sec-rules"),
     sounds: document.getElementById("sec-sounds"),
     appearance: document.getElementById("sec-appearance"),
     status: document.getElementById("sec-status"),
@@ -14,6 +15,13 @@
 
   const optAutostart = document.getElementById("opt-autostart");
   const optDelegateOutside = document.getElementById("opt-delegate-outside-sandbox");
+  const btnAddPresets = document.getElementById("btn-add-presets");
+  const btnClearRules = document.getElementById("btn-clear-rules");
+  const inpRulePattern = document.getElementById("inp-rule-pattern");
+  const selRuleKind = document.getElementById("sel-rule-kind");
+  const btnAddRule = document.getElementById("btn-add-rule");
+  const rulesList = document.getElementById("rules-list");
+  const rulesEmpty = document.getElementById("rules-empty");
   const optSoundEnabled = document.getElementById("opt-sound-enabled");
   const optSoundDone = document.getElementById("opt-sound-done");
   const optVolume = document.getElementById("opt-volume");
@@ -38,6 +46,7 @@
   const diagLogEmpty = document.getElementById("diag-log-empty");
 
   let saveFadeTimer = null;
+  let currentRules = [];
 
   function flashSaved() {
     saveIndicator.classList.add("visible");
@@ -91,6 +100,9 @@
     highlightPillGroup("thinkingWatchdogSecs", cfg.thinking_watchdog_secs);
     highlightPillGroup("mascotSize", cfg.mascot_size);
 
+    currentRules = Array.isArray(cfg.allowlist_rules) ? cfg.allowlist_rules : [];
+    renderRules();
+
     const hs = payload.hookStatus;
     if (hs) {
       stHook.className = "kv-val";
@@ -116,6 +128,80 @@
       }
     }
     stConfigPath.textContent = payload.configPath || "-";
+  }
+
+  function renderRules() {
+    rulesList.replaceChildren();
+    rulesEmpty.classList.toggle("hidden", currentRules.length > 0);
+    btnClearRules.disabled = currentRules.length === 0;
+
+    for (const rule of currentRules) {
+      const row = document.createElement("div");
+      row.className = "rule-item";
+
+      const switchLabel = document.createElement("label");
+      switchLabel.className = "switch switch-sm";
+      const toggle = document.createElement("input");
+      toggle.type = "checkbox";
+      toggle.checked = rule.enabled !== false;
+      toggle.addEventListener("change", () => {
+        const next = currentRules.map((r) =>
+          r.id === rule.id ? { ...r, enabled: toggle.checked } : r
+        );
+        savePatch({ allowlistRules: next });
+      });
+      const slider = document.createElement("span");
+      slider.className = "slider";
+      switchLabel.appendChild(toggle);
+      switchLabel.appendChild(slider);
+      row.appendChild(switchLabel);
+
+      const kindBadge = document.createElement("span");
+      kindBadge.className = "rule-kind";
+      kindBadge.textContent = rule.matchKind === "exact" ? "EXACT" : "PREFIX";
+      row.appendChild(kindBadge);
+
+      const patternEl = document.createElement("span");
+      patternEl.className = "rule-pattern";
+      patternEl.textContent = rule.pattern;
+      row.appendChild(patternEl);
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "mini-btn mini-btn-danger";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", () => {
+        const next = currentRules.filter((r) => r.id !== rule.id);
+        savePatch({ allowlistRules: next });
+      });
+      row.appendChild(delBtn);
+
+      rulesList.appendChild(row);
+    }
+  }
+
+  function addCustomRule() {
+    const pattern = inpRulePattern.value.trim();
+    if (!pattern) return;
+    const matchKind = selRuleKind.value === "exact" ? "exact" : "prefix";
+    const dup = currentRules.some(
+      (r) => r.pattern.toLowerCase() === pattern.toLowerCase() && r.matchKind === matchKind
+    );
+    if (dup) {
+      inpRulePattern.value = "";
+      return;
+    }
+    const next = [
+      ...currentRules,
+      {
+        id: `rule-${Date.now()}`,
+        pattern,
+        matchKind,
+        enabled: true,
+      },
+    ];
+    inpRulePattern.value = "";
+    savePatch({ allowlistRules: next });
   }
 
   function formatDiagTime(tsMs) {
@@ -226,6 +312,25 @@
   });
   optDelegateOutside.addEventListener("change", () => {
     savePatch({ delegateOutsideSandbox: optDelegateOutside.checked });
+  });
+  btnAddPresets.addEventListener("click", async () => {
+    try {
+      const updated = await invoke("add_recommended_rules");
+      applyPayload(updated);
+      flashSaved();
+    } catch (err) {
+      console.error("Failed to add preset rules:", err);
+    }
+  });
+  btnClearRules.addEventListener("click", () => {
+    savePatch({ allowlistRules: [] });
+  });
+  btnAddRule.addEventListener("click", addCustomRule);
+  inpRulePattern.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addCustomRule();
+    }
   });
   optSoundEnabled.addEventListener("change", () => {
     savePatch({ soundEnabled: optSoundEnabled.checked });

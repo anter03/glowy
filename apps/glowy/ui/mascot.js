@@ -10,7 +10,9 @@
   const POKE_CLICKS_NEEDED = 3;
 
   let pointerDown = false;
+  let activePointerId = null;
   let startedDrag = false;
+  let dragInvokeInFlight = false;
   let downX = 0;
   let downY = 0;
   let recentClickTimes = [];
@@ -34,80 +36,115 @@
     root.title = `Glowy · ${label}${detail}${doneHint}`;
   }
 
-  root.addEventListener("mousedown", (e) => {
+  root.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
+    e.preventDefault();
     pointerDown = true;
+    activePointerId = e.pointerId;
     startedDrag = false;
+    dragInvokeInFlight = false;
     downX = e.screenX;
     downY = e.screenY;
-  });
-
-  window.addEventListener("mousemove", (e) => {
-    if (!pointerDown || startedDrag) return;
-    const dx = e.screenX - downX;
-    const dy = e.screenY - downY;
-    if (Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX) {
-      startedDrag = true;
-      pointerDown = false;
-      invoke("start_mascot_drag").catch((err) =>
-        console.error("Failed to start drag:", err)
-      );
+    try {
+      root.setPointerCapture(e.pointerId);
+    } catch (_) {
+      // Ignore if pointer capture is unavailable.
     }
   });
 
-  window.addEventListener("mouseup", (e) => {
-    if (e.button !== 0) return;
-    if (pointerDown && !startedDrag) {
-      mascot.triggerSquish();
-
-      // Track rapid pokes for the playful spark-puff reaction (works in all 5 states).
-      const now = Date.now();
-      recentClickTimes = recentClickTimes.filter((t) => now - t <= POKE_WINDOW_MS);
-      recentClickTimes.push(now);
-
-      if (recentClickTimes.length >= POKE_CLICKS_NEEDED) {
-        recentClickTimes = [];
-        if (mascot.triggerPokeSparks()) {
-          if (window.GlowySound) {
-            window.GlowySound.play("poke");
-          }
-          pointerDown = false;
-          startedDrag = false;
-          return;
-        }
+  root.addEventListener("pointermove", (e) => {
+    if (!pointerDown || e.pointerId !== activePointerId) return;
+    if (!startedDrag) {
+      const dx = e.screenX - downX;
+      const dy = e.screenY - downY;
+      if (Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX) {
+        startedDrag = true;
+        dragInvokeInFlight = true;
+        invoke("begin_mascot_drag")
+          .catch((err) => console.error("Failed to begin drag:", err))
+          .finally(() => {
+            dragInvokeInFlight = false;
+          });
       }
-
-      // Option B UX: clicking Glowy in Done (green) state immediately dismisses Done
-      // and brings the active agent window to the foreground (falls back to Control Center
-      // if no host window can be focused).
-      if (mascot.getState() === "done") {
-        invoke("dismiss_done").catch((err) =>
-          console.error("Failed to dismiss done:", err)
-        );
-        if (canFocusAgent) {
-          invoke("focus_agent")
-            .then((focused) => {
-              if (!focused) {
-                return invoke("toggle_card");
-              }
-            })
-            .catch((err) => {
-              console.error("Failed to focus agent:", err);
-              invoke("toggle_card").catch(() => {});
-            });
-          pointerDown = false;
-          startedDrag = false;
-          return;
-        }
-      }
-
-      invoke("toggle_card").catch((err) =>
-        console.error("Failed to toggle card:", err)
-      );
+      return;
     }
+    if (dragInvokeInFlight) return;
+    dragInvokeInFlight = true;
+    invoke("move_mascot_drag")
+      .catch(() => {})
+      .finally(() => {
+        dragInvokeInFlight = false;
+      });
+  });
+
+  function finishPointerInteraction(e, allowClickAction) {
+    if (!pointerDown || (activePointerId !== null && e.pointerId !== activePointerId)) {
+      return;
+    }
+    const wasDrag = startedDrag;
     pointerDown = false;
     startedDrag = false;
-  });
+    activePointerId = null;
+    try {
+      if (root.hasPointerCapture(e.pointerId)) {
+        root.releasePointerCapture(e.pointerId);
+      }
+    } catch (_) {}
+
+    if (wasDrag) {
+      invoke("end_mascot_drag").catch(() => {});
+      return;
+    }
+    if (!allowClickAction || e.button !== 0) {
+      return;
+    }
+
+    mascot.triggerSquish();
+
+    // Track rapid pokes for the playful spark-puff reaction (works in all 5 states).
+    const now = Date.now();
+    recentClickTimes = recentClickTimes.filter((t) => now - t <= POKE_WINDOW_MS);
+    recentClickTimes.push(now);
+
+    if (recentClickTimes.length >= POKE_CLICKS_NEEDED) {
+      recentClickTimes = [];
+      if (mascot.triggerPokeSparks()) {
+        if (window.GlowySound) {
+          window.GlowySound.play("poke");
+        }
+        return;
+      }
+    }
+
+    // Option B UX: clicking Glowy in Done (green) state immediately dismisses Done
+    // and brings the active agent window to the foreground (falls back to Control Center
+    // if no host window can be focused).
+    if (mascot.getState() === "done") {
+      invoke("dismiss_done").catch((err) =>
+        console.error("Failed to dismiss done:", err)
+      );
+      if (canFocusAgent) {
+        invoke("focus_agent")
+          .then((focused) => {
+            if (!focused) {
+              return invoke("toggle_card");
+            }
+          })
+          .catch((err) => {
+            console.error("Failed to focus agent:", err);
+            invoke("toggle_card").catch(() => {});
+          });
+        return;
+      }
+    }
+
+    invoke("toggle_card").catch((err) =>
+      console.error("Failed to toggle card:", err)
+    );
+  }
+
+  root.addEventListener("pointerup", (e) => finishPointerInteraction(e, true));
+  root.addEventListener("pointercancel", (e) => finishPointerInteraction(e, false));
 
   root.addEventListener("contextmenu", (e) => {
     e.preventDefault();

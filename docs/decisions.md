@@ -117,6 +117,11 @@ This document records the key architectural, security, and product decisions for
 - **UX (Option B)**: Clicking Glowy in the green `Done` state immediately dismisses `Done` and focuses `{Agent}` (falling back to the Control Center if no window matches); an `Open {Agent}` button in the Control Center, plus context-menu and System Tray entries, provide focus access in every other state (`Working`, `Thinking`, `Idle`).
 - **Opt-in Outside-Sandbox Handoff (`delegate_outside_sandbox`)**: Added a per-user boolean toggle in `config.json` and **Settings → General** (default `false`). When enabled, `bypass_sandbox == true` approval cards replace `Approve` and `This session` with a primary **`Open {Agent} (Alt+Y)`** button (`UserAction::HandoffToAgent`) that emits fail-safe `ApprovalDecision::FallbackAsk` (`force_ask`) and immediately focuses the host agent window (while keeping `Deny (Alt+N)` active and ignoring `Alt+S`), eliminating double prompts for users working in *Request Review* mode without ever allowing silent execution.
 
+## ADR-019: Opt-In Command Allowlist (`Settings → Rules`) & Pointer-Capture Mascot Drag (Milestone 13)
+- **Opt-In Allowlist (`apps/glowy/src/rules.rs`)**: Strictly opt-in (`allowlist_rules` in `config.json` defaults to `[]`). Supports `Exact` and `Prefix` (word-boundary) rules with 1-click **Add recommended presets** (`git status`, `git diff`, `git log`, `cargo test`, `cargo check`, `cargo clippy`, `Get-Date`) and custom rules in **Settings → Rules**.
+- **Shell-safety invariants**: Allowlist rules NEVER auto-approve non-shell tools, `BypassSandbox: true` requests, or any command containing shell chaining, piping, redirection, subshells, or newlines (`&&`, `||`, `;`, `|`, `>`, `<`, `$(`, backticks, `\r`, `\n`). Auto-approved commands record a `Rule` (`auto_rule`) badge in the Control Center's in-memory `Recent` list.
+- **Reliable Mascot Drag**: Replaced Tauri's `WM_NCLBUTTONDOWN`-based `start_dragging()` (which could lose mouse capture under WebView2) with `setPointerCapture` in `apps/glowy/ui/mascot.js` paired with Win32 `GetCursorPos` (`cursor_screen_pos()` in `platform/windows.rs`) and `set_position` (`begin_mascot_drag` / `move_mascot_drag` / `end_mascot_drag`), working reliably across all WebView2 versions and DPI scales.
+
 
 
 

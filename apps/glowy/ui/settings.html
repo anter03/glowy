@@ -33,6 +33,7 @@
       <div class="settings-body">
         <nav class="sidebar" aria-label="Settings sections">
           <button class="nav-item active" data-section="general" type="button">General</button>
+          <button class="nav-item" data-section="rules" type="button">Rules</button>
           <button class="nav-item" data-section="sounds" type="button">Sounds</button>
           <button class="nav-item" data-section="appearance" type="button">Appearance &amp; Skins</button>
           <button class="nav-item" data-section="status" type="button">Status</button>
@@ -97,6 +98,37 @@
                 <button class="pill-btn" data-val="600" type="button">10m</button>
                 <button class="pill-btn" data-val="0" type="button">Off</button>
               </div>
+            </div>
+          </div>
+
+          <!-- Rules -->
+          <div id="sec-rules" class="panel hidden">
+            <div class="rules-header-row">
+              <div>
+                <h2 class="section-title">Allowlist Rules</h2>
+                <div class="setting-desc">
+                  Opt-in auto-approval for safe sandboxed commands. Never matches <code>BypassSandbox</code> or shell chaining (<code>&amp;&amp;</code>, <code>|</code>, <code>;</code>, <code>&gt;</code>).
+                </div>
+              </div>
+            </div>
+
+            <div class="rules-toolbar">
+              <button id="btn-add-presets" class="action-btn" type="button">Add recommended presets</button>
+              <button id="btn-clear-rules" class="mini-btn mini-btn-danger" type="button">Clear all</button>
+            </div>
+
+            <div class="rule-add-row">
+              <input id="inp-rule-pattern" class="text-input" type="text" placeholder="e.g. git status or cargo test" />
+              <select id="sel-rule-kind" class="select-input" aria-label="Match mode">
+                <option value="prefix">Prefix</option>
+                <option value="exact">Exact</option>
+              </select>
+              <button id="btn-add-rule" class="action-btn" type="button">Add rule</button>
+            </div>
+
+            <div id="rules-list" class="rules-list"></div>
+            <div id="rules-empty" class="diag-empty">
+              No allowlist rules configured. Add recommended presets or create a custom rule above.
             </div>
           </div>
 

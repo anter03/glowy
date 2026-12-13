@@ -10,6 +10,7 @@ mod diagnostics;
 mod platform;
 mod queue;
 mod risk;
+mod rules;
 mod state;
 
 use config::{default_config_path, load_config, save_config, SavedPosition, UserConfig};
@@ -22,11 +23,12 @@ use glowy_protocol::{
     SessionGrantKey, StateEvent,
 };
 use platform::{
-    all_work_areas, compute_card_position, default_mascot_position, focus_agent_window,
-    is_auto_start_enabled, is_rect_visible_on_any_monitor, primary_work_area, set_auto_start,
-    HotkeyAction, HotkeyController,
+    all_work_areas, compute_card_position, cursor_screen_pos, default_mascot_position,
+    focus_agent_window, is_auto_start_enabled, is_rect_visible_on_any_monitor, primary_work_area,
+    set_auto_start, HotkeyAction, HotkeyController,
 };
 use queue::{ActivitySnapshot, ApprovalQueue, EnqueueOutcome, QueueSnapshot, UserAction};
+use rules::{recommended_presets, AllowlistRule};
 use serde::{Deserialize, Serialize};
 use state::{EffectiveStatus, SessionTracker};
 use std::path::PathBuf;
@@ -52,6 +54,7 @@ struct AppState {
     hotkeys: Arc<HotkeyController>,
     user_config: Arc<Mutex<UserConfig>>,
     config_path: PathBuf,
+    drag_offset: Mutex<Option<(i32, i32)>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -87,6 +90,7 @@ struct UserConfigPatch {
     mascot_skin: Option<String>,
     auto_start: Option<bool>,
     delegate_outside_sandbox: Option<bool>,
+    allowlist_rules: Option<Vec<AllowlistRule>>,
 }
 
 fn inspect_antigravity_hook_status() -> HookHealthStatus {
@@ -322,6 +326,9 @@ fn update_user_config(
         if let Some(v) = patch.delegate_outside_sandbox {
             cfg.delegate_outside_sandbox = v;
         }
+        if let Some(v) = patch.allowlist_rules {
+            cfg.allowlist_rules = v;
+        }
         *cfg = cfg.clone().sanitized();
         let next = cfg.clone();
         (next.clone(), next.mascot_size != prev_size)
@@ -342,6 +349,30 @@ fn update_user_config(
         apply_mascot_size(&app, updated_cfg.mascot_size);
     }
 
+    let payload = build_config_payload(&state);
+    let _ = app.emit(EVENT_CONFIG_UPDATED, &payload);
+    Ok(payload)
+}
+
+#[tauri::command]
+fn add_recommended_rules(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<UserConfigPayload, String> {
+    let updated_cfg = {
+        let mut cfg = state.user_config.lock().unwrap_or_else(|e| e.into_inner());
+        for preset in recommended_presets() {
+            let exists = cfg.allowlist_rules.iter().any(|r| {
+                r.pattern.eq_ignore_ascii_case(&preset.pattern) && r.match_kind == preset.match_kind
+            });
+            if !exists {
+                cfg.allowlist_rules.push(preset);
+            }
+        }
+        *cfg = cfg.clone().sanitized();
+        cfg.clone()
+    };
+    save_config(&state.config_path, &updated_cfg)?;
     let payload = build_config_payload(&state);
     let _ = app.emit(EVENT_CONFIG_UPDATED, &payload);
     Ok(payload)
@@ -488,6 +519,43 @@ fn respond_request(
         let _ = focus_agent_window(&hint);
     }
     Ok(snapshot)
+}
+
+#[tauri::command]
+fn begin_mascot_drag(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let Some(mascot) = app.get_webview_window("mascot") else {
+        return Ok(());
+    };
+    if let (Ok(win_pos), Some((cx, cy))) = (mascot.outer_position(), cursor_screen_pos()) {
+        let mut guard = state.drag_offset.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = Some((win_pos.x - cx, win_pos.y - cy));
+        return Ok(());
+    }
+    mascot
+        .start_dragging()
+        .map_err(|e| format!("failed to start dragging: {e}"))
+}
+
+#[tauri::command]
+fn move_mascot_drag(app: AppHandle, state: State<'_, AppState>) {
+    let offset = {
+        let guard = state.drag_offset.lock().unwrap_or_else(|e| e.into_inner());
+        *guard
+    };
+    let (Some((off_x, off_y)), Some((cx, cy)), Some(mascot)) = (
+        offset,
+        cursor_screen_pos(),
+        app.get_webview_window("mascot"),
+    ) else {
+        return;
+    };
+    let _ = mascot.set_position(PhysicalPosition::new(cx + off_x, cy + off_y));
+}
+
+#[tauri::command]
+fn end_mascot_drag(state: State<'_, AppState>) {
+    let mut guard = state.drag_offset.lock().unwrap_or_else(|e| e.into_inner());
+    *guard = None;
 }
 
 #[tauri::command]
@@ -757,12 +825,17 @@ fn handle_approval_request(
     queue: &Arc<Mutex<ApprovalQueue>>,
     tracker: &Arc<Mutex<SessionTracker>>,
     hotkeys: &Arc<HotkeyController>,
+    user_config: &Arc<Mutex<UserConfig>>,
     request: ApprovalRequest,
 ) -> ApprovalDecision {
     let agent = request.agent.clone();
     let session_id = request.session_id.clone();
     let bypass_sandbox = request.bypass_sandbox;
     let window_hint = request.window_hint.clone();
+    let rules = {
+        let cfg = user_config.lock().unwrap_or_else(|e| e.into_inner());
+        cfg.allowlist_rules.clone()
+    };
 
     {
         let mut t = tracker.lock().unwrap_or_else(|e| e.into_inner());
@@ -771,7 +844,7 @@ fn handle_approval_request(
 
     let (outcome, snapshot, activity) = {
         let mut guard = queue.lock().unwrap_or_else(|e| e.into_inner());
-        let outcome = guard.enqueue(request);
+        let outcome = guard.enqueue_with_rules(request, &rules);
         let snapshot = guard.snapshot();
         let activity = guard.activity_snapshot();
         (outcome, snapshot, activity)
@@ -787,6 +860,22 @@ fn handle_approval_request(
                     session_id,
                     MascotState::Working,
                     Some(detail),
+                    window_hint,
+                    Instant::now(),
+                );
+            }
+            let _ = app.emit(EVENT_ACTIVITY_UPDATED, &activity);
+            emit_mascot_status(app, tracker, snapshot.pending_count);
+            ApprovalDecision::Approve
+        }
+        EnqueueOutcome::AutoApprovedByRule { rule_pattern } => {
+            {
+                let mut t = tracker.lock().unwrap_or_else(|e| e.into_inner());
+                t.set_session_state_with_hint(
+                    agent,
+                    session_id,
+                    MascotState::Working,
+                    Some(format!("Auto-approved by rule: {rule_pattern}")),
                     window_hint,
                     Instant::now(),
                 );
@@ -859,6 +948,7 @@ pub fn run() {
             clear_session_grants,
             get_user_config,
             update_user_config,
+            add_recommended_rules,
             toggle_mute,
             preview_sound,
             open_settings,
@@ -867,6 +957,9 @@ pub fn run() {
             dismiss_done,
             get_mascot_state,
             respond_request,
+            begin_mascot_drag,
+            move_mascot_drag,
+            end_mascot_drag,
             start_mascot_drag,
             toggle_card,
             hide_card,
@@ -1020,6 +1113,7 @@ pub fn run() {
                 hotkeys: Arc::clone(&hotkeys),
                 user_config: Arc::clone(&user_config_for_setup),
                 config_path: config_path_for_setup.clone(),
+                drag_offset: Mutex::new(None),
             });
 
             if initial_mascot_size != config::DEFAULT_MASCOT_SIZE {
@@ -1150,6 +1244,7 @@ pub fn run() {
             let ipc_queue = Arc::clone(&queue_for_setup);
             let ipc_tracker = Arc::clone(&tracker_for_setup);
             let ipc_hotkeys = Arc::clone(&hotkeys);
+            let ipc_config = Arc::clone(&user_config_for_setup);
             std::thread::spawn(move || {
                 let endpoint = match glowy_ipc::default_endpoint() {
                     Ok(ep) => ep,
@@ -1165,6 +1260,7 @@ pub fn run() {
                         &ipc_queue,
                         &ipc_tracker,
                         &ipc_hotkeys,
+                        &ipc_config,
                         req,
                     )),
                     IpcRequest::State(ev) => {
