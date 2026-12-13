@@ -6,20 +6,25 @@
 //! - `settings`: dedicated Dark Glass settings window opened on demand.
 
 mod config;
+mod diagnostics;
 mod platform;
 mod queue;
 mod risk;
 mod state;
 
 use config::{default_config_path, load_config, save_config, SavedPosition, UserConfig};
+use diagnostics::{
+    clear_hook_debug_log_in_dir, default_glowy_data_dir, inspect_hook_debug_in_dir,
+    set_hook_debug_enabled_in_dir, HookDebugStatus, DEFAULT_DEBUG_LOG_LIMIT,
+};
 use glowy_protocol::{
-    ApprovalDecision, ApprovalRequest, IpcRequest, IpcResponse, MascotState, SessionGrantKey,
-    StateEvent,
+    AgentKind, ApprovalDecision, ApprovalRequest, IpcRequest, IpcResponse, MascotState,
+    SessionGrantKey, StateEvent,
 };
 use platform::{
-    all_work_areas, compute_card_position, default_mascot_position, is_auto_start_enabled,
-    is_rect_visible_on_any_monitor, primary_work_area, set_auto_start, HotkeyAction,
-    HotkeyController,
+    all_work_areas, compute_card_position, default_mascot_position, focus_agent_window,
+    is_auto_start_enabled, is_rect_visible_on_any_monitor, primary_work_area, set_auto_start,
+    HotkeyAction, HotkeyController,
 };
 use queue::{ActivitySnapshot, ApprovalQueue, EnqueueOutcome, QueueSnapshot, UserAction};
 use serde::{Deserialize, Serialize};
@@ -81,6 +86,7 @@ struct UserConfigPatch {
     mascot_size: Option<u32>,
     mascot_skin: Option<String>,
     auto_start: Option<bool>,
+    delegate_outside_sandbox: Option<bool>,
 }
 
 fn inspect_antigravity_hook_status() -> HookHealthStatus {
@@ -182,6 +188,57 @@ fn apply_mascot_size(app: &AppHandle, size_px: u32) {
     }
 }
 
+fn working_detail_for_approval(agent: &AgentKind, bypass_sandbox: bool, auto_session: bool) -> String {
+    if bypass_sandbox {
+        format!("Executing \u{2014} check {agent} if host confirmation appears...")
+    } else if auto_session {
+        "Executing session-approved command...".to_string()
+    } else {
+        "Executing approved command...".to_string()
+    }
+}
+
+fn focus_active_agent(state: &AppState) -> Result<bool, String> {
+    let hint = {
+        let tracker = state.tracker.lock().unwrap_or_else(|e| e.into_inner());
+        tracker.active_window_hint().map(|(_, h)| h)
+    };
+    match hint {
+        Some(h) => focus_agent_window(&h),
+        None => Ok(false),
+    }
+}
+
+#[tauri::command]
+fn get_hook_debug_status(state: State<'_, AppState>, limit: Option<usize>) -> HookDebugStatus {
+    let dir = default_glowy_data_dir(&state.config_path);
+    inspect_hook_debug_in_dir(&dir, limit.unwrap_or(DEFAULT_DEBUG_LOG_LIMIT))
+}
+
+#[tauri::command]
+fn set_hook_debug_enabled(
+    state: State<'_, AppState>,
+    enabled: bool,
+    limit: Option<usize>,
+) -> Result<HookDebugStatus, String> {
+    let dir = default_glowy_data_dir(&state.config_path);
+    set_hook_debug_enabled_in_dir(&dir, enabled, limit.unwrap_or(DEFAULT_DEBUG_LOG_LIMIT))
+}
+
+#[tauri::command]
+fn clear_hook_debug_log(
+    state: State<'_, AppState>,
+    limit: Option<usize>,
+) -> Result<HookDebugStatus, String> {
+    let dir = default_glowy_data_dir(&state.config_path);
+    clear_hook_debug_log_in_dir(&dir, limit.unwrap_or(DEFAULT_DEBUG_LOG_LIMIT))
+}
+
+#[tauri::command]
+fn focus_agent(state: State<'_, AppState>) -> Result<bool, String> {
+    focus_active_agent(&state)
+}
+
 #[tauri::command]
 fn get_queue_state(state: State<'_, AppState>) -> QueueSnapshot {
     let guard = state.queue.lock().unwrap_or_else(|e| e.into_inner());
@@ -261,6 +318,9 @@ fn update_user_config(
         }
         if let Some(v) = patch.mascot_skin {
             cfg.mascot_skin = v;
+        }
+        if let Some(v) = patch.delegate_outside_sandbox {
+            cfg.delegate_outside_sandbox = v;
         }
         *cfg = cfg.clone().sanitized();
         let next = cfg.clone();
@@ -364,6 +424,7 @@ fn respond_request(
         "approve" => UserAction::Approve,
         "deny" => UserAction::Deny,
         "approve_session" => UserAction::ApproveForSession,
+        "handoff" => UserAction::HandoffToAgent,
         other => return Err(format!("unsupported action: {other}")),
     };
 
@@ -375,34 +436,57 @@ fn respond_request(
         (meta, snapshot, activity)
     };
 
-    if let Some((agent, session_id)) = resolved_meta {
+    let mut focus_hint_after = None;
+    if let Some(meta) = resolved_meta {
         let mut tracker = state.tracker.lock().unwrap_or_else(|e| e.into_inner());
         match parsed_action {
             UserAction::Approve | UserAction::ApproveForSession => {
-                tracker.set_session_state(
-                    agent,
-                    session_id,
+                let detail = working_detail_for_approval(&meta.agent, meta.bypass_sandbox, false);
+                tracker.set_session_state_with_hint(
+                    meta.agent,
+                    meta.session_id,
                     MascotState::Working,
-                    Some("Executing approved command...".to_string()),
+                    Some(detail),
+                    meta.window_hint,
                     Instant::now(),
                 );
                 let _ = app.emit(EVENT_SOUND_CUE, "approve");
             }
             UserAction::Deny => {
-                tracker.set_session_state(
-                    agent,
-                    session_id,
+                tracker.set_session_state_with_hint(
+                    meta.agent,
+                    meta.session_id,
                     MascotState::Thinking,
                     Some("Command denied, waiting for agent...".to_string()),
+                    meta.window_hint,
                     Instant::now(),
                 );
                 let _ = app.emit(EVENT_SOUND_CUE, "deny");
+            }
+            UserAction::HandoffToAgent => {
+                let detail = format!("Confirming in {}...", meta.agent);
+                let hint_for_focus = meta
+                    .window_hint
+                    .clone()
+                    .or_else(|| tracker.active_window_hint().map(|(_, h)| h));
+                tracker.set_session_state_with_hint(
+                    meta.agent,
+                    meta.session_id,
+                    MascotState::Working,
+                    Some(detail),
+                    meta.window_hint,
+                    Instant::now(),
+                );
+                focus_hint_after = hint_for_focus;
             }
         }
     }
 
     let _ = app.emit(EVENT_ACTIVITY_UPDATED, &activity);
     sync_ui_and_hotkeys(&app, &state.tracker, &state.hotkeys, &snapshot, false);
+    if let Some(hint) = focus_hint_after {
+        let _ = focus_agent_window(&hint);
+    }
     Ok(snapshot)
 }
 
@@ -476,6 +560,10 @@ fn show_mascot_menu(app: AppHandle, state: State<'_, AppState>) -> Result<(), St
         let cfg = state.user_config.lock().unwrap_or_else(|e| e.into_inner());
         !cfg.sound_enabled
     };
+    let focus_agent_name = {
+        let tracker = state.tracker.lock().unwrap_or_else(|e| e.into_inner());
+        tracker.active_window_hint().map(|(name, _)| name)
+    };
     let settings_item = MenuItemBuilder::with_id("open_settings", "Impostazioni...")
         .build(&app)
         .map_err(|e| e.to_string())?;
@@ -496,7 +584,14 @@ fn show_mascot_menu(app: AppHandle, state: State<'_, AppState>) -> Result<(), St
     let quit_item = MenuItemBuilder::with_id("quit", "Esci")
         .build(&app)
         .map_err(|e| e.to_string())?;
-    let menu = MenuBuilder::new(&app)
+    let mut builder = MenuBuilder::new(&app);
+    if let Some(agent_name) = focus_agent_name {
+        let focus_item = MenuItemBuilder::with_id("focus_agent", format!("Apri {agent_name}"))
+            .build(&app)
+            .map_err(|e| e.to_string())?;
+        builder = builder.item(&focus_item).separator();
+    }
+    let menu = builder
         .item(&settings_item)
         .item(&hide_mascot_item)
         .separator()
@@ -666,6 +761,13 @@ fn handle_approval_request(
 ) -> ApprovalDecision {
     let agent = request.agent.clone();
     let session_id = request.session_id.clone();
+    let bypass_sandbox = request.bypass_sandbox;
+    let window_hint = request.window_hint.clone();
+
+    {
+        let mut t = tracker.lock().unwrap_or_else(|e| e.into_inner());
+        t.record_agent_hint(&agent, &session_id, window_hint.clone());
+    }
 
     let (outcome, snapshot, activity) = {
         let mut guard = queue.lock().unwrap_or_else(|e| e.into_inner());
@@ -679,11 +781,13 @@ fn handle_approval_request(
         EnqueueOutcome::AutoApprovedBySession => {
             {
                 let mut t = tracker.lock().unwrap_or_else(|e| e.into_inner());
-                t.set_session_state(
+                let detail = working_detail_for_approval(&agent, bypass_sandbox, true);
+                t.set_session_state_with_hint(
                     agent,
                     session_id,
                     MascotState::Working,
-                    Some("Executing session-approved command...".to_string()),
+                    Some(detail),
+                    window_hint,
                     Instant::now(),
                 );
             }
@@ -745,6 +849,10 @@ pub fn run() {
 
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            get_hook_debug_status,
+            set_hook_debug_enabled,
+            clear_hook_debug_log,
+            focus_agent,
             get_queue_state,
             get_activity_snapshot,
             revoke_session_grant,
@@ -765,6 +873,10 @@ pub fn run() {
             show_mascot_menu,
         ])
         .on_menu_event(|app, event| match event.id().as_ref() {
+            "focus_agent" => {
+                let state = app.state::<AppState>();
+                let _ = focus_active_agent(&state);
+            }
             "toggle_mascot" => {
                 toggle_mascot_visibility(app);
             }
@@ -818,48 +930,87 @@ pub fn run() {
             let hk_handle = handle.clone();
             let hk_queue = Arc::clone(&queue_for_setup);
             let hk_tracker = Arc::clone(&tracker_for_setup);
+            let hk_config = Arc::clone(&user_config_for_setup);
             let hotkeys = Arc::new(HotkeyController::start(move |action| {
-                let user_action = match action {
-                    HotkeyAction::Approve => UserAction::Approve,
-                    HotkeyAction::Deny => UserAction::Deny,
-                    HotkeyAction::ApproveForSession => UserAction::ApproveForSession,
+                let delegate_outside = {
+                    let cfg = hk_config.lock().unwrap_or_else(|e| e.into_inner());
+                    cfg.delegate_outside_sandbox
                 };
-                let (resolved_meta, snapshot, activity) = {
+                let (effective_action, resolved_meta, snapshot, activity) = {
                     let mut guard = hk_queue.lock().unwrap_or_else(|e| e.into_inner());
+                    let is_outside = guard.front_is_outside_sandbox();
+                    let user_action = match action {
+                        HotkeyAction::Approve if delegate_outside && is_outside => {
+                            UserAction::HandoffToAgent
+                        }
+                        HotkeyAction::Approve => UserAction::Approve,
+                        HotkeyAction::Deny => UserAction::Deny,
+                        HotkeyAction::ApproveForSession if delegate_outside && is_outside => {
+                            // Session grants are disabled when delegating outside-sandbox requests.
+                            return;
+                        }
+                        HotkeyAction::ApproveForSession => UserAction::ApproveForSession,
+                    };
                     let meta = guard.resolve_front_with_meta(user_action);
                     let snapshot = guard.snapshot();
                     let activity = guard.activity_snapshot();
-                    (meta, snapshot, activity)
+                    (user_action, meta, snapshot, activity)
                 };
-                if let Some((agent, session_id)) = resolved_meta {
+                if let Some(meta) = resolved_meta {
+                    let mut focus_hint_after = None;
                     {
                         let mut t = hk_tracker.lock().unwrap_or_else(|e| e.into_inner());
-                        match user_action {
+                        match effective_action {
                             UserAction::Approve | UserAction::ApproveForSession => {
-                                t.set_session_state(
-                                    agent,
-                                    session_id,
+                                let detail = working_detail_for_approval(
+                                    &meta.agent,
+                                    meta.bypass_sandbox,
+                                    false,
+                                );
+                                t.set_session_state_with_hint(
+                                    meta.agent,
+                                    meta.session_id,
                                     MascotState::Working,
-                                    Some("Executing approved command...".to_string()),
+                                    Some(detail),
+                                    meta.window_hint,
                                     Instant::now(),
                                 );
                                 let _ = hk_handle.emit(EVENT_SOUND_CUE, "approve");
                             }
                             UserAction::Deny => {
-                                t.set_session_state(
-                                    agent,
-                                    session_id,
+                                t.set_session_state_with_hint(
+                                    meta.agent,
+                                    meta.session_id,
                                     MascotState::Thinking,
                                     Some("Command denied, waiting for agent...".to_string()),
+                                    meta.window_hint,
                                     Instant::now(),
                                 );
                                 let _ = hk_handle.emit(EVENT_SOUND_CUE, "deny");
+                            }
+                            UserAction::HandoffToAgent => {
+                                let detail = format!("Confirming in {}...", meta.agent);
+                                focus_hint_after = meta
+                                    .window_hint
+                                    .clone()
+                                    .or_else(|| t.active_window_hint().map(|(_, h)| h));
+                                t.set_session_state_with_hint(
+                                    meta.agent,
+                                    meta.session_id,
+                                    MascotState::Working,
+                                    Some(detail),
+                                    meta.window_hint,
+                                    Instant::now(),
+                                );
                             }
                         }
                     }
                     let _ = hk_handle.emit(EVENT_ACTIVITY_UPDATED, &activity);
                     let state = hk_handle.state::<AppState>();
                     sync_ui_and_hotkeys(&hk_handle, &state.tracker, &state.hotkeys, &snapshot, false);
+                    if let Some(hint) = focus_hint_after {
+                        let _ = focus_agent_window(&hint);
+                    }
                 }
             }));
 
@@ -878,6 +1029,8 @@ pub fn run() {
 
             // Native Windows System Tray icon (quick Show/Hide mascot for screen-sharing,
             // Control Center, Settings, Mute, Reset position, Quit).
+            let tray_focus_agent =
+                MenuItemBuilder::with_id("focus_agent", "Apri agente attivo").build(app)?;
             let tray_toggle_mascot =
                 MenuItemBuilder::with_id("toggle_mascot", "Mostra / Nascondi mascotte")
                     .build(app)?;
@@ -891,6 +1044,8 @@ pub fn run() {
                 MenuItemBuilder::with_id("reset_position", "Reimposta posizione").build(app)?;
             let tray_quit = MenuItemBuilder::with_id("quit", "Esci").build(app)?;
             let tray_menu = MenuBuilder::new(app)
+                .item(&tray_focus_agent)
+                .separator()
                 .item(&tray_toggle_mascot)
                 .item(&tray_toggle_card)
                 .item(&tray_settings)

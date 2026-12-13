@@ -5,14 +5,16 @@
 mod windows;
 #[cfg(windows)]
 pub use windows::{
-    all_work_areas, is_auto_start_enabled, primary_work_area, set_auto_start, HotkeyController,
+    all_work_areas, focus_agent_window, is_auto_start_enabled, primary_work_area, set_auto_start,
+    HotkeyController,
 };
 
 #[cfg(not(windows))]
 mod other;
 #[cfg(not(windows))]
 pub use other::{
-    all_work_areas, is_auto_start_enabled, primary_work_area, set_auto_start, HotkeyController,
+    all_work_areas, focus_agent_window, is_auto_start_enabled, primary_work_area, set_auto_start,
+    HotkeyController,
 };
 
 /// Physical-pixel rectangle representing a monitor's usable work area (excluding taskbar).

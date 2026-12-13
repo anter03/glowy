@@ -2,7 +2,7 @@
 //! plus strict per-session command grants.
 
 use crate::risk::{assess_command_risk, RiskAssessment};
-use glowy_protocol::{ApprovalDecision, ApprovalRequest, SessionGrantKey};
+use glowy_protocol::{AgentKind, ApprovalDecision, ApprovalRequest, SessionGrantKey, WindowHint};
 use serde::Serialize;
 use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -53,7 +53,17 @@ pub struct PendingRequestView {
     pub command: String,
     pub working_dir: String,
     pub explanation: Option<String>,
+    pub bypass_sandbox: bool,
     pub risk: Option<RiskAssessment>,
+}
+
+/// Metadata returned when a pending request is resolved by user action.
+#[derive(Debug, Clone)]
+pub struct ResolvedRequestMeta {
+    pub agent: AgentKind,
+    pub session_id: String,
+    pub bypass_sandbox: bool,
+    pub window_hint: Option<WindowHint>,
 }
 
 /// Snapshot pushed to the Tauri frontend whenever the queue changes.
@@ -84,6 +94,7 @@ pub enum UserAction {
     Approve,
     Deny,
     ApproveForSession,
+    HandoffToAgent,
 }
 
 #[derive(Default)]
@@ -140,10 +151,15 @@ impl ApprovalQueue {
         &mut self,
         queue_id: u64,
         action: UserAction,
-    ) -> Option<(glowy_protocol::AgentKind, String)> {
+    ) -> Option<ResolvedRequestMeta> {
         let pos = self.pending.iter().position(|item| item.queue_id == queue_id)?;
         let item = self.pending.remove(pos)?;
-        let meta = (item.request.agent.clone(), item.request.session_id.clone());
+        let meta = ResolvedRequestMeta {
+            agent: item.request.agent.clone(),
+            session_id: item.request.session_id.clone(),
+            bypass_sandbox: item.request.bypass_sandbox,
+            window_hint: item.request.window_hint.clone(),
+        };
 
         let (decision, outcome_label) = match action {
             UserAction::Approve => (ApprovalDecision::Approve, "approved"),
@@ -157,6 +173,12 @@ impl ApprovalQueue {
                 self.session_grants.insert(item.request.session_grant_key());
                 (ApprovalDecision::ApproveForSession, "approved_session")
             }
+            UserAction::HandoffToAgent => (
+                ApprovalDecision::FallbackAsk {
+                    reason: format!("Handed off to {} by user in Glowy", item.request.agent),
+                },
+                "handoff",
+            ),
         };
 
         self.record_history(&item.request, outcome_label);
@@ -186,10 +208,17 @@ impl ApprovalQueue {
         }
     }
 
+    pub fn front_is_outside_sandbox(&self) -> bool {
+        self.pending
+            .front()
+            .map(|item| item.request.bypass_sandbox)
+            .unwrap_or(false)
+    }
+
     pub fn resolve_front_with_meta(
         &mut self,
         action: UserAction,
-    ) -> Option<(glowy_protocol::AgentKind, String)> {
+    ) -> Option<ResolvedRequestMeta> {
         let front_id = self.pending.front().map(|item| item.queue_id)?;
         self.resolve_with_meta(front_id, action)
     }
@@ -209,6 +238,7 @@ impl ApprovalQueue {
             command: item.request.command.clone(),
             working_dir: item.request.working_dir.clone(),
             explanation: item.request.explanation.clone(),
+            bypass_sandbox: item.request.bypass_sandbox,
             risk: assess_command_risk(&item.request.command, item.request.bypass_sandbox),
         });
 
@@ -235,6 +265,7 @@ mod tests {
             working_dir: dir.to_string(),
             explanation: None,
             bypass_sandbox: false,
+            window_hint: None,
         }
     }
 
@@ -337,5 +368,32 @@ mod tests {
         }
         assert_eq!(q.activity_snapshot().history.len(), MAX_HISTORY_ENTRIES);
         assert_eq!(q.activity_snapshot().history[0].command, "cmd-24");
+    }
+
+    #[test]
+    fn handoff_action_returns_fallback_ask_and_never_creates_session_grant() {
+        let mut q = ApprovalQueue::default();
+        let mut req = make_req("sess-1", "git push origin main", "C:\\repo");
+        req.bypass_sandbox = true;
+
+        let (id, rx) = match q.enqueue(req) {
+            EnqueueOutcome::Queued { queue_id, receiver } => (queue_id, receiver),
+            _ => panic!("expected queued"),
+        };
+        assert!(q.front_is_outside_sandbox());
+
+        let meta = q
+            .resolve_with_meta(id, UserAction::HandoffToAgent)
+            .expect("handoff should resolve");
+        assert!(meta.bypass_sandbox);
+        assert!(matches!(
+            rx.recv().unwrap(),
+            ApprovalDecision::FallbackAsk { .. }
+        ));
+
+        let activity = q.activity_snapshot();
+        assert!(activity.grants.is_empty());
+        assert_eq!(activity.history.len(), 1);
+        assert_eq!(activity.history[0].outcome, "handoff");
     }
 }

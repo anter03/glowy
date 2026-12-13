@@ -34,11 +34,11 @@ Floats above the system clock by default, draggable across multi-monitor setups,
 | **Done** | Emerald green | `Stop` (`fullyIdle: true`, top-level turn) | Turn completed (configurable hold, default `5s`) |
 
 - **Subtle hover feedback**: Soft glow & scale micro-feedback plus a live OS tooltip (`title`) on steady hover—no intrusive popups near the taskbar.
-- **Playful click interactions**: Elastic *squish & bounce* on click, instant `Done` dismissal when `done_hold_secs` is set to `0`, and a state-colored **spark-puff shake** reaction on 3 rapid clicks (works across all 5 states without ever obscuring the painted face).
+- **Playful click interactions & 1-click return to agent**: Elastic *squish & bounce* on click, 1-click on green `Done` to dismiss and bring `{Agent}` straight to the foreground, and a state-colored **spark-puff shake** reaction on 3 rapid clicks (works across all 5 states without ever obscuring the painted face).
 
 ### 2. Fail-Safe Gatekeeper, Risk Highlighter & Request-Only Global Shortcuts
 - **Deterministic Risk Highlighter**: Local rule-based classifier flags high-risk commands (`rm -rf`, `Remove-Item -Recurse/-Force`, `git push --force`, `git reset --hard`, `curl | sh`, `iwr | iex`, `Set-ExecutionPolicy`) with a red **HIGH RISK** banner and medium-risk commands (`BypassSandbox: true`, `git push`, package publish) with an amber **CAUTION** banner.
-- **Multi-session FIFO queue**: Requests from multiple conversations or future agents never overwrite each other; the Dark Glass card shows the agent, session ID, pending count, and an `[Outside Sandbox]` tag whenever `BypassSandbox: true` is requested.
+- **Multi-session FIFO queue & host-confirmation notices**: Requests from multiple conversations or future agents never overwrite each other; the Dark Glass card shows the agent, session ID, pending count, an `[Outside Sandbox]` tag, and a clear notice whenever `BypassSandbox: true` may still trigger a native `{Agent}` confirmation prompt (updating the `Working` tooltip to `Executing — check {Agent} if host confirmation appears...` until `PostToolUse`).
 - **Global shortcuts** (registered via Win32 `RegisterHotKey` **only** while a request is pending so they never collide with your IDE):
   - `Alt+Y` — Approve command once
   - `Alt+S` — Approve for this session (**strictly** scoped to the exact tuple: `agent + conversation + exact command + exact working directory + sandbox mode`)
@@ -50,7 +50,7 @@ Clicking Glowy outside of an active approval request opens a compact Control Cen
 - **Live elapsed timer**: Shows how long the agent has been in `Working` or `Thinking` (e.g. `Working · 2m 14s`).
 - **Recent history tab**: In-memory circular log of the last **20** resolved commands (never written to disk for privacy), with outcome badges (`Approved`, `Session`, `Auto`, `Denied`, `Host`), timestamps, click-to-expand full command & directory, and a **Copy** button.
 - **Session Grants tab**: Lists all active `Alt+S` grants so you can **Revoke** any individual grant or **Revoke all** without restarting Glowy.
-- **Quick controls**: 1-click **Mute** toggle and **Settings** gear icon in the header; auto-hides when clicking outside or pressing `Esc` (while active approval requests always stay pinned).
+- **Quick controls & Open `{Agent}`**: 1-click **Open `{Agent}`** focus button (also in the mascot right-click menu and System Tray), **Mute** toggle, and **Settings** gear icon in the header; auto-hides when clicking outside or pressing `Esc` (while active approval requests always stay pinned).
 - **Native Windows System Tray**: Left-click to toggle the Control Center, double-click or use *Mostra / Nascondi mascotte* to hide the floating mascot during screen sharing/calls while keeping gatekeeper protection active.
 
 ### 4. Synthesized Web Audio Cues
@@ -59,10 +59,10 @@ Clicking Glowy outside of an active approval request opens a compact Control Cen
 
 ### 5. Dedicated Settings Window (Live Reload, Skin-Ready)
 Open **Impostazioni...** from the right-click menu or the card gear icon to open a dedicated Dark Glass Settings window (`580×452`) where all changes apply **immediately without restarting Glowy**:
-- **General**: *Start with Windows* toggle, `Done` hold duration (`3s` / `5s` / `10s` / `Until click`), `Working` watchdog (`15m` / `30m` / `1h` / `Off`), `Thinking` watchdog (`5m` / `10m` / `Off`).
+- **General**: *Start with Windows* toggle, *Delegate outside-sandbox commands to agent* toggle (replaces Approve with `Open {Agent}` → `force_ask` + window focus to avoid double prompts in *Request Review* mode), `Done` hold duration (`3s` / `5s` / `10s` / `Until click`), `Working` watchdog (`15m` / `30m` / `1h` / `Off`), `Thinking` watchdog (`5m` / `10m` / `Off`).
 - **Sounds**: Master enable/mute toggle, volume slider (`0–100%`), *Chime on Done* toggle, and live preview buttons (`Test Request`, `Test Done`, `Test Poke`).
 - **Appearance & Skins**: Live mascot size (`Small 88px` / `Normal 112px` / `Large 136px`), *Reset position above clock*, and an extensible skin selector ready for future mascot packs.
-- **Status**: Read-only Antigravity hook health panel showing install state, `PreToolUse` matcher, approval timeout, conflicting hook detection, and `config.json` path.
+- **Status & Hook Diagnostics**: Antigravity hook health panel (install state, `PreToolUse` matcher, approval timeout, conflicting hook detection, `config.json` path) plus a 1-click toggle for `%LOCALAPPDATA%\Glowy\hook-debug.enabled`, live viewer for the latest 15 `hook-debug.jsonl` entries (strictly via `textContent`), and **Refresh / Clear log** controls.
 
 ---
 
@@ -150,7 +150,8 @@ User preferences are stored in `%LOCALAPPDATA%\Glowy\config.json` (and can all b
   "sound_volume": 35,
   "sound_on_done": true,
   "mascot_size": 112,
-  "mascot_skin": "classic"
+  "mascot_skin": "classic",
+  "delegate_outside_sandbox": false
 }
 ```
 
@@ -165,15 +166,17 @@ User preferences are stored in `%LOCALAPPDATA%\Glowy\config.json` (and can all b
 | `sound_on_done` | `true` | Play a subtle completion chime when a turn finishes (`Done`) |
 | `mascot_size` | `112` | Mascot overlay size in px (`88`, `112`, or `136`, clamped `72–160`) |
 | `mascot_skin` | `"classic"` | Active mascot skin identifier (extensible for future skin packs) |
+| `delegate_outside_sandbox` | `false` | Replace Approve with `Open {Agent}` (`force_ask` + focus) on `BypassSandbox` requests |
 
 ### Avoiding Duplicate Prompts or Native Antigravity Toasts
 - **Disable other `PreToolUse` hooks**: Ensure no other gatekeeper hook (e.g. `coucou`) is enabled in `%USERPROFILE%\.gemini\config\hooks.json` (`.\install-windows.ps1 -DisableConflictingHooks`). With conflicting hooks disabled, sandboxed commands and file edits approved in Glowy execute immediately (~100 ms) with zero native Antigravity prompts or toasts.
 - **Host sandbox elevation (`BypassSandbox: true`)**: By design, Antigravity treats `BypassSandbox: true` (breaking out of the OS terminal sandbox) as a fail-closed host security boundary so an untrusted workspace `.agents/hooks.json` returning `{"decision":"allow"}` cannot silently escape the sandbox. Therefore, in Antigravity's *Request Review* preset, unsandboxed `BypassSandbox: true` commands still trigger Antigravity's native host-execution prompt and toast unless you either:
-  1. Set Antigravity's terminal execution policy to **Always Proceed** and rely on Glowy as your single desktop gatekeeper (recommended—when Glowy is closed, `glowy-hook.exe` safely returns `force_ask` or `deny` so commands never run unapproved), or
-  2. Allowlist trusted command prefixes (e.g. `git commit`) in Antigravity's permission prompt ("Always allow").
+  1. Set Antigravity's terminal execution policy to **Always Proceed / Auto** and rely on Glowy as your single desktop gatekeeper (recommended—when Glowy is closed, `glowy-hook.exe` safely returns `force_ask` or `deny` so commands never run unapproved), or
+  2. Enable **Delegate outside-sandbox commands to agent** in **Settings → General** (`delegate_outside_sandbox: true`) so Glowy replaces *Approve* with a primary **`Open {Agent} (Alt+Y)`** button that sends `force_ask` and immediately focuses Antigravity for a single native confirmation, or
+  3. Allowlist trusted command prefixes (e.g. `git commit`) in Antigravity's permission prompt ("Always allow").
 - **Recommended `-Matcher` setting**: Use the default `-Matcher "run_command"` (shell commands only) or `-Matcher "run_command|write_file|edit_file"` (commands + file edits) rather than `-Matcher "*"` if you do not want approval cards on read-only/UI status tools (`read_file`, `update_steps`, `update_focus`).
 - **Windows "Agent finished" toast**: Antigravity also sends a native Windows desktop notification when a turn finishes (`Agent finished: ...`), which can overlap Glowy above the system clock. Click `...` on the toast → *Turn off all notifications for Antigravity* (or **Windows Settings → System → Notifications → Antigravity → Off**) and let Glowy's green **Done** state notify you instead.
-- **Opt-in hook diagnostics**: To inspect live Antigravity hook payloads locally (off by default), pass `--log-file <path>`, set `GLOWY_HOOK_LOG=<path>`, or create `%LOCALAPPDATA%\Glowy\hook-debug.enabled` (writes JSONL to `%LOCALAPPDATA%\Glowy\hook-debug.jsonl`; delete the `.enabled` file when done).
+- **Opt-in hook diagnostics**: To inspect live Antigravity hook payloads locally (off by default), toggle **Hook Debug Logging** directly in **Settings → Status** (or pass `--log-file <path>` / set `GLOWY_HOOK_LOG=<path>`). Enabling it creates `%LOCALAPPDATA%\Glowy\hook-debug.enabled` and logs JSONL entries to `%LOCALAPPDATA%\Glowy\hook-debug.jsonl`, viewable and clearable right from **Settings → Status**.
 
 ---
 
@@ -184,19 +187,21 @@ Glowy separates agent specifics, OS APIs, and mascot rendering so new agents, sk
 ```text
 glowy/
 ├── crates/
-│   ├── protocol/              # Agent-neutral internal types & strict SessionGrantKey
+│   ├── protocol/              # Agent-neutral internal types, WindowHint & SessionGrantKey
 │   ├── adapter-antigravity/   # Antigravity hooks.json camelCase parser & protojson output
 │   ├── ipc/                   # Local IPC (Windows Named Pipe under platform/)
 │   └── hook/                  # Fail-safe `glowy-hook` binary (+ opt-in JSONL diagnostics)
 ├── apps/glowy/                # Tauri v2 app (FIFO queue, history, state machine, vanilla UI)
-│   ├── src/platform/          # OS-isolated monitors, Startup shortcut & request-only hotkeys
+│   ├── src/diagnostics.rs     # Opt-in hook-debug.enabled toggle & hook-debug.jsonl reader
+│   ├── src/risk.rs            # Local deterministic command risk highlighter
+│   ├── src/platform/          # OS-isolated monitors, Startup shortcut, hotkeys & window focus
 │   └── ui/
 │       ├── mascot-component.js # Isolated 60 fps mascot rig, SVG VFX & click/KO animations
 │       ├── sound.js            # Zero-dependency Web Audio API sound synthesizer
 │       ├── index.html / app.js # Approval card + Control Center (Recent & Session Grants)
 │       └── settings.html/js/css # Dedicated Dark Glass Settings window (live config reload)
 ├── scripts/                   # Per-user Windows install & uninstall PowerShell scripts
-└── docs/                      # Architecture decisions (decisions.md) & progress log
+└── docs/                      # Architecture decisions (decisions.md), progress & roadmap
 ```
 
 ---

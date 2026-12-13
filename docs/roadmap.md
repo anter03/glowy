@@ -10,14 +10,19 @@ This document tracks prioritized post-Milestone 9 improvements for Glowy so idea
 ## Milestone 11 — System Tray & Screen-Share Hide *(Completed)*
 - Native Windows System Tray icon with quick actions: *Show/Hide Mascot* (1-click hide during screen sharing/calls), *Open Control Center*, *Mute Sounds*, *Settings*, and *Quit*.
 
-## Milestone 12 — Persistent Opt-In Allowlist & Expiring Session Grants
+## Milestone 12 — Integrated Hook Diagnostics, Host-Confirmation Notices & Agent-Neutral Window Focus *(Completed)*
+- **Integrated Hook Diagnostics (`Settings → Status`)**: 1-click toggle for `%LOCALAPPDATA%\Glowy\hook-debug.enabled`, live viewer for the latest 15 `hook-debug.jsonl` records via `textContent`, plus Refresh and Clear log actions.
+- **Agent-Neutral Host-Confirmation Notices**: Explicit warning in the approval card when `bypass_sandbox == true` and explicit `Working` detail + tooltip (`Executing — check {Agent} if host confirmation appears...`) until `PostToolUse`.
+- **Agent-Neutral Window Focus (`Open {Agent}`)**: Optional `WindowHint` in `crates/protocol` populated by adapters, isolated Win32 window scoring/focus in `platform/windows.rs`, 1-click mascot focus on `Done`, plus `Open {Agent}` button in Control Center, mascot context menu, and System Tray.
+
+## Milestone 13 — Persistent Opt-In Allowlist & Expiring Session Grants
 - Dedicated **Rules** tab in Settings for user-curated, exact/prefix read-only allowlist rules (e.g., `git status`, `git diff`, `cargo test`), strictly opt-in and 1-click revocable.
 - Optional TTL expiration for `Alt+S` session grants (e.g. 30m / 60m / Until restart).
 
-## Milestone 13 — Custom Mascot Skins (`%LOCALAPPDATA%\Glowy\skins\`)
+## Milestone 14 — Custom Mascot Skins (`%LOCALAPPDATA%\Glowy\skins\`)
 - Dynamic skin pack loader reading custom sprite sets (`idle/thinking/working/request/done.webp` or `.png`) from `%LOCALAPPDATA%\Glowy\skins\<pack>\` and exposing them live in Settings → **Appearance & Skins**.
 
-## Milestone 14 — Multi-Agent Adapters & `v0.1.0` Public Release
+## Milestone 15 — Multi-Agent Adapters & `v0.1.0` Public Release
 - Additional adapter crates (`crates/adapter-claude-code`, `crates/adapter-gemini-cli`) reusing the existing `protocol`, `ipc`, and FIFO queue unchanged.
 - Global hotkey (e.g. `Alt+G`) to toggle the Control Center and a small pending-count badge on the mascot when `pending_count >= 2`.
 - Tag `v0.1.0` to trigger `.github/workflows/release.yml` and publish `glowy-v0.1.0-windows-x64.zip` + `SHA256SUMS.txt` on GitHub Releases.

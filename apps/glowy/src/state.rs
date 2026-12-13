@@ -2,7 +2,7 @@
 //! `done` hold duration, and inactivity watchdog.
 
 use crate::config::{DEFAULT_THINKING_WATCHDOG_SECS, DEFAULT_WORKING_WATCHDOG_SECS};
-use glowy_protocol::{AgentKind, MascotState, StateEvent};
+use glowy_protocol::{AgentKind, MascotState, StateEvent, WindowHint};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -18,6 +18,7 @@ fn now_unix_ms() -> u64 {
 struct SessionEntry {
     state: MascotState,
     detail: Option<String>,
+    window_hint: Option<WindowHint>,
     updated_at: Instant,
     since_unix_ms: u64,
 }
@@ -32,10 +33,13 @@ pub struct EffectiveStatus {
     pub session_id: Option<String>,
     pub detail: Option<String>,
     pub since_unix_ms: Option<u64>,
+    pub can_focus_agent: bool,
+    pub focus_agent_label: Option<String>,
 }
 
 pub struct SessionTracker {
     sessions: HashMap<(AgentKind, String), SessionEntry>,
+    last_agent: Option<(AgentKind, Option<WindowHint>)>,
     done_hold: Duration,
     thinking_timeout: Duration,
     working_timeout: Duration,
@@ -58,6 +62,7 @@ impl SessionTracker {
     ) -> Self {
         Self {
             sessions: HashMap::new(),
+            last_agent: None,
             done_hold: Duration::from_secs(done_hold_secs),
             thinking_timeout: Duration::from_secs(thinking_watchdog_secs),
             working_timeout: Duration::from_secs(working_watchdog_secs),
@@ -91,9 +96,35 @@ impl SessionTracker {
     }
 
     pub fn update_event(&mut self, event: StateEvent, now: Instant) {
-        self.set_session_state(event.agent, event.session_id, event.state, event.detail, now);
+        self.set_session_state_with_hint(
+            event.agent,
+            event.session_id,
+            event.state,
+            event.detail,
+            event.window_hint,
+            now,
+        );
     }
 
+    pub fn record_agent_hint(
+        &mut self,
+        agent: &AgentKind,
+        session_id: &str,
+        window_hint: Option<WindowHint>,
+    ) {
+        let valid_hint = window_hint.filter(|h| !h.is_empty());
+        if let Some(ref hint) = valid_hint {
+            let key = (agent.clone(), session_id.to_string());
+            if let Some(entry) = self.sessions.get_mut(&key) {
+                entry.window_hint = Some(hint.clone());
+            }
+            self.last_agent = Some((agent.clone(), Some(hint.clone())));
+        } else if self.last_agent.is_none() {
+            self.last_agent = Some((agent.clone(), None));
+        }
+    }
+
+    #[allow(dead_code)]
     pub fn set_session_state(
         &mut self,
         agent: AgentKind,
@@ -102,20 +133,75 @@ impl SessionTracker {
         detail: Option<String>,
         now: Instant,
     ) {
-        let key = (agent, session_id);
-        let since_unix_ms = match self.sessions.get(&key) {
-            Some(prev) if prev.state == state => prev.since_unix_ms,
+        self.set_session_state_with_hint(agent, session_id, state, detail, None, now);
+    }
+
+    pub fn set_session_state_with_hint(
+        &mut self,
+        agent: AgentKind,
+        session_id: String,
+        state: MascotState,
+        detail: Option<String>,
+        window_hint: Option<WindowHint>,
+        now: Instant,
+    ) {
+        let key = (agent.clone(), session_id);
+        let prev = self.sessions.get(&key);
+        let since_unix_ms = match prev {
+            Some(p) if p.state == state => p.since_unix_ms,
             _ => now_unix_ms(),
         };
+        let merged_hint = window_hint
+            .filter(|h| !h.is_empty())
+            .or_else(|| prev.and_then(|p| p.window_hint.clone()));
+
+        if let Some(ref hint) = merged_hint {
+            self.last_agent = Some((agent, Some(hint.clone())));
+        } else {
+            let prev_last_hint = self
+                .last_agent
+                .as_ref()
+                .filter(|(a, _)| a == &agent)
+                .and_then(|(_, h)| h.clone());
+            self.last_agent = Some((agent, prev_last_hint));
+        }
+
         self.sessions.insert(
             key,
             SessionEntry {
                 state,
                 detail,
+                window_hint: merged_hint,
                 updated_at: now,
                 since_unix_ms,
             },
         );
+    }
+
+    /// Returns the best available `(agent_display_name, WindowHint)` for focusing
+    /// the active or most recently seen agent window.
+    pub fn active_window_hint(&self) -> Option<(String, WindowHint)> {
+        let active_best = self
+            .sessions
+            .iter()
+            .filter(|(_, e)| e.state != MascotState::Idle)
+            .max_by_key(|(_, e)| (priority_rank(e.state), e.updated_at));
+
+        if let Some(((agent, _), entry)) = active_best {
+            if let Some(ref hint) = entry.window_hint {
+                if !hint.is_empty() {
+                    return Some((agent.to_string(), hint.clone()));
+                }
+            }
+        }
+
+        if let Some((ref agent, Some(ref hint))) = self.last_agent {
+            if !hint.is_empty() {
+                return Some((agent.to_string(), hint.clone()));
+            }
+        }
+
+        None
     }
 
     /// Expires `done` states past `done_hold` (if > 0) and stale `thinking`/`working`
@@ -160,6 +246,10 @@ impl SessionTracker {
     /// always displays its emerald-green hold window even if another tab was left
     /// in `thinking` (while subagent `Stop` events map to `idle` in the adapter).
     pub fn effective_status(&self, pending_count: usize) -> EffectiveStatus {
+        let focus_info = self.active_window_hint();
+        let can_focus_agent = focus_info.is_some();
+        let focus_agent_label = focus_info.map(|(name, _)| name);
+
         if pending_count > 0 {
             return EffectiveStatus {
                 state: MascotState::Request,
@@ -168,6 +258,8 @@ impl SessionTracker {
                 session_id: None,
                 detail: Some("Waiting for approval".to_string()),
                 since_unix_ms: Some(now_unix_ms()),
+                can_focus_agent,
+                focus_agent_label,
             };
         }
 
@@ -185,14 +277,18 @@ impl SessionTracker {
                 session_id: Some(session_id.clone()),
                 detail: entry.detail.clone(),
                 since_unix_ms: Some(entry.since_unix_ms),
+                can_focus_agent,
+                focus_agent_label,
             },
             None => EffectiveStatus {
                 state: MascotState::Idle,
                 pending_count: 0,
-                agent: None,
+                agent: self.last_agent.as_ref().map(|(a, _)| a.to_string()),
                 session_id: None,
                 detail: None,
                 since_unix_ms: None,
+                can_focus_agent,
+                focus_agent_label,
             },
         }
     }
@@ -360,5 +456,43 @@ mod tests {
         );
         assert!(tracker.expire(start + Duration::from_secs(3)));
         assert_eq!(tracker.effective_status(0).state, MascotState::Idle);
+    }
+
+    #[test]
+    fn preserves_window_hint_across_events_and_idle() {
+        let now = Instant::now();
+        let mut tracker = SessionTracker::new(5);
+        assert!(!tracker.effective_status(0).can_focus_agent);
+
+        let hint = WindowHint {
+            process_names: vec!["Antigravity".to_string()],
+            title_keywords: vec!["glowy".to_string(), "Antigravity".to_string()],
+            host_pid: None,
+        };
+        tracker.set_session_state_with_hint(
+            AgentKind::Antigravity,
+            "s1".to_string(),
+            MascotState::Working,
+            Some("Executing — check Antigravity if host confirmation appears...".to_string()),
+            Some(hint.clone()),
+            now,
+        );
+        let st = tracker.effective_status(0);
+        assert!(st.can_focus_agent);
+        assert_eq!(st.focus_agent_label.as_deref(), Some("Antigravity"));
+
+        // Subsequent event without a hint preserves the session's hint and last_agent.
+        tracker.set_session_state_with_hint(
+            AgentKind::Antigravity,
+            "s1".to_string(),
+            MascotState::Idle,
+            None,
+            None,
+            now + Duration::from_secs(1),
+        );
+        let idle = tracker.effective_status(0);
+        assert_eq!(idle.state, MascotState::Idle);
+        assert!(idle.can_focus_agent);
+        assert_eq!(tracker.active_window_hint(), Some(("Antigravity".to_string(), hint)));
     }
 }

@@ -54,6 +54,19 @@
               </label>
             </div>
 
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-label">Delegate outside-sandbox commands to agent</div>
+                <div class="setting-desc">
+                  For <code>BypassSandbox</code> requests, replace Approve with <strong>Open Agent</strong> (sends <code>force_ask</code> and focuses the agent window to avoid double prompts in Request Review mode).
+                </div>
+              </div>
+              <label class="switch">
+                <input id="opt-delegate-outside-sandbox" type="checkbox" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
             <div class="setting-block">
               <div class="setting-label">Done state hold (green)</div>
               <div class="setting-desc">How long Glowy stays green after an agent finishes a turn.</div>
@@ -194,6 +207,33 @@
               <div class="kv-row">
                 <span class="kv-key">Config File</span>
                 <span id="st-config-path" class="kv-val mono small">-</span>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-label">Hook Debug Logging</div>
+                <div class="setting-desc">
+                  Toggle <code>hook-debug.enabled</code> to record live <code>glowy-hook</code> events locally.
+                </div>
+              </div>
+              <label class="switch">
+                <input id="opt-hook-debug" type="checkbox" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="diag-card">
+              <div class="diag-toolbar">
+                <span id="diag-summary" class="diag-summary">No log entries</span>
+                <div class="diag-actions">
+                  <button id="btn-diag-refresh" class="mini-btn" type="button">Refresh</button>
+                  <button id="btn-diag-clear" class="mini-btn mini-btn-danger" type="button">Clear log</button>
+                </div>
+              </div>
+              <div id="diag-log-list" class="diag-log-list"></div>
+              <div id="diag-log-empty" class="diag-empty">
+                No entries in <code>hook-debug.jsonl</code> yet.
               </div>
             </div>
           </div>

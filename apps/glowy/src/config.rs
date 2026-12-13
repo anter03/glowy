@@ -12,6 +12,7 @@ pub const DEFAULT_SOUND_VOLUME: u8 = 35;
 pub const DEFAULT_SOUND_ON_DONE: bool = true;
 pub const DEFAULT_MASCOT_SIZE: u32 = 112;
 pub const DEFAULT_MASCOT_SKIN: &str = "classic";
+pub const DEFAULT_DELEGATE_OUTSIDE_SANDBOX: bool = false;
 
 fn default_done_hold_secs() -> u64 {
     DEFAULT_DONE_HOLD_SECS
@@ -43,6 +44,10 @@ fn default_mascot_size() -> u32 {
 
 fn default_mascot_skin() -> String {
     DEFAULT_MASCOT_SKIN.to_string()
+}
+
+fn default_delegate_outside_sandbox() -> bool {
+    DEFAULT_DELEGATE_OUTSIDE_SANDBOX
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +86,12 @@ pub struct UserConfig {
     /// Active mascot skin identifier. Default: "classic".
     #[serde(default = "default_mascot_skin")]
     pub mascot_skin: String,
+    /// When true, `bypass_sandbox` approval cards replace Approve / This Session
+    /// with an "Open {Agent}" handoff button that emits `force_ask` and focuses
+    /// the host agent window to avoid double confirmation in Request Review mode.
+    /// Default: false.
+    #[serde(default = "default_delegate_outside_sandbox")]
+    pub delegate_outside_sandbox: bool,
 }
 
 impl UserConfig {
@@ -107,6 +118,7 @@ impl Default for UserConfig {
             sound_on_done: DEFAULT_SOUND_ON_DONE,
             mascot_size: DEFAULT_MASCOT_SIZE,
             mascot_skin: DEFAULT_MASCOT_SKIN.to_string(),
+            delegate_outside_sandbox: DEFAULT_DELEGATE_OUTSIDE_SANDBOX,
         }
     }
 }
@@ -169,6 +181,7 @@ mod tests {
             sound_on_done: false,
             mascot_size: 136,
             mascot_skin: "classic".to_string(),
+            delegate_outside_sandbox: true,
         };
         save_config(&path, &cfg).expect("save should succeed");
         assert_eq!(load_config(&path), cfg);
@@ -184,6 +197,10 @@ mod tests {
         assert_eq!(legacy.sound_on_done, DEFAULT_SOUND_ON_DONE);
         assert_eq!(legacy.mascot_size, DEFAULT_MASCOT_SIZE);
         assert_eq!(legacy.mascot_skin, DEFAULT_MASCOT_SKIN);
+        assert_eq!(
+            legacy.delegate_outside_sandbox,
+            DEFAULT_DELEGATE_OUTSIDE_SANDBOX
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

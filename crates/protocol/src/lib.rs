@@ -42,6 +42,30 @@ pub enum ActionKind {
     Other(String),
 }
 
+/// Agent-neutral hints used by Glowy to locate and focus the source agent's
+/// host window (IDE, desktop app, or terminal) without hardcoding agent logic
+/// in the desktop core or UI.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowHint {
+    /// Candidate executable basenames (case-insensitive, without `.exe`),
+    /// e.g. `["Antigravity"]` or `["WindowsTerminal", "Code"]`.
+    #[serde(default)]
+    pub process_names: Vec<String>,
+    /// Candidate window title substrings (case-insensitive),
+    /// e.g. workspace folder name and app title.
+    #[serde(default)]
+    pub title_keywords: Vec<String>,
+    /// Optional ancestor host process ID captured by an adapter.
+    #[serde(default)]
+    pub host_pid: Option<u32>,
+}
+
+impl WindowHint {
+    pub fn is_empty(&self) -> bool {
+        self.host_pid.is_none() && self.process_names.is_empty() && self.title_keywords.is_empty()
+    }
+}
+
 /// Agent-neutral approval request shown to the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApprovalRequest {
@@ -55,6 +79,8 @@ pub struct ApprovalRequest {
     pub explanation: Option<String>,
     #[serde(default)]
     pub bypass_sandbox: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_hint: Option<WindowHint>,
 }
 
 impl ApprovalRequest {
@@ -122,6 +148,8 @@ pub struct StateEvent {
     pub session_id: String,
     pub state: MascotState,
     pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_hint: Option<WindowHint>,
 }
 
 /// Unified IPC request envelope sent over the local Named Pipe.
@@ -155,7 +183,19 @@ mod tests {
             working_dir: "C:\\workspace\\glowy".to_string(),
             explanation: Some("Run unit tests".to_string()),
             bypass_sandbox: false,
+            window_hint: None,
         }
+    }
+
+    #[test]
+    fn window_hint_is_empty_helper_works() {
+        assert!(WindowHint::default().is_empty());
+        let with_proc = WindowHint {
+            process_names: vec!["Antigravity".to_string()],
+            title_keywords: Vec::new(),
+            host_pid: None,
+        };
+        assert!(!with_proc.is_empty());
     }
 
     #[test]

@@ -35,3 +35,7 @@ pub fn is_auto_start_enabled() -> bool {
 pub fn set_auto_start(_enabled: bool) -> Result<(), String> {
     Err("auto-start is currently only implemented for Windows".to_string())
 }
+
+pub fn focus_agent_window(_hint: &glowy_protocol::WindowHint) -> Result<bool, String> {
+    Ok(false)
+}

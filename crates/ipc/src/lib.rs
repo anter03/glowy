@@ -149,6 +149,7 @@ mod tests {
             working_dir: "C:\\work".to_string(),
             explanation: Some("Check status".to_string()),
             bypass_sandbox: false,
+            window_hint: None,
         };
 
         let decision = send_request(&endpoint, &req).expect("approval roundtrip should succeed");
@@ -159,6 +160,7 @@ mod tests {
             session_id: "sess-1".to_string(),
             state: MascotState::Thinking,
             detail: Some("PreInvocation".to_string()),
+            window_hint: None,
         };
         send_state_event(&endpoint, &ev).expect("state event roundtrip should succeed");
     }
@@ -177,9 +179,38 @@ mod tests {
             working_dir: "C:\\work".to_string(),
             explanation: None,
             bypass_sandbox: false,
+            window_hint: None,
         };
 
         let err = send_request(&endpoint, &req).expect_err("missing pipe should fail");
         assert!(matches!(err, IpcError::ServerUnavailable(_)), "got: {err}");
+    }
+
+    #[test]
+    fn window_hint_is_optional_and_backward_compatible() {
+        let legacy_json = r#"{
+            "agent": "antigravity",
+            "session_id": "conv-1",
+            "state": "thinking",
+            "detail": null
+        }"#;
+        let parsed: StateEvent =
+            serde_json::from_str(legacy_json).expect("legacy StateEvent without window_hint");
+        assert!(parsed.window_hint.is_none());
+
+        let with_hint = StateEvent {
+            agent: AgentKind::Antigravity,
+            session_id: "conv-1".to_string(),
+            state: MascotState::Done,
+            detail: Some("Task completed".to_string()),
+            window_hint: Some(glowy_protocol::WindowHint {
+                process_names: vec!["Antigravity".to_string()],
+                title_keywords: vec!["glowy".to_string(), "Antigravity".to_string()],
+                host_pid: None,
+            }),
+        };
+        let json = serde_json::to_string(&with_hint).unwrap();
+        let roundtrip: StateEvent = serde_json::from_str(&json).unwrap();
+        assert_eq!(roundtrip, with_hint);
     }
 }

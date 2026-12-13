@@ -4,7 +4,9 @@
 //! agent-neutral `ApprovalRequest`, and serializes `ApprovalDecision` back into
 //! Antigravity's strict protojson stdout contract.
 
-use glowy_protocol::{ActionKind, AgentKind, ApprovalDecision, ApprovalRequest, MascotState, StateEvent};
+use glowy_protocol::{
+    ActionKind, AgentKind, ApprovalDecision, ApprovalRequest, MascotState, StateEvent, WindowHint,
+};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -43,6 +45,8 @@ struct PreToolUseInput {
     cwd: Option<String>,
     #[serde(default)]
     workspace_paths: Vec<String>,
+    #[serde(default)]
+    transcript_path: Option<String>,
     #[serde(default)]
     hook_event_name: Option<String>,
     #[serde(default)]
@@ -109,6 +113,12 @@ struct LifecycleInput {
     conversation_id: String,
     #[serde(default)]
     root_conversation_id: Option<String>,
+    #[serde(default)]
+    cwd: Option<String>,
+    #[serde(default)]
+    workspace_paths: Vec<String>,
+    #[serde(default)]
+    transcript_path: Option<String>,
     #[serde(default)]
     hook_event_name: Option<String>,
     #[serde(default)]
@@ -189,11 +199,18 @@ pub fn parse_state_event(raw_json: &str, expected: HookEvent) -> Result<StateEve
         ),
     };
 
+    let window_hint = Some(build_antigravity_window_hint(
+        input.cwd.as_deref(),
+        &input.workspace_paths,
+        input.transcript_path.as_deref(),
+    ));
+
     Ok(StateEvent {
         agent: AgentKind::Antigravity,
         session_id,
         state,
         detail,
+        window_hint,
     })
 }
 
@@ -274,6 +291,12 @@ pub fn parse_pre_tool_use(raw_json: &str) -> Result<ApprovalRequest, AdapterErro
             )
         });
 
+    let window_hint = Some(build_antigravity_window_hint(
+        input.cwd.as_deref(),
+        &input.workspace_paths,
+        input.transcript_path.as_deref(),
+    ));
+
     Ok(ApprovalRequest {
         request_id,
         agent: AgentKind::Antigravity,
@@ -284,6 +307,7 @@ pub fn parse_pre_tool_use(raw_json: &str) -> Result<ApprovalRequest, AdapterErro
         working_dir,
         explanation,
         bypass_sandbox,
+        window_hint,
     })
 }
 
@@ -347,6 +371,47 @@ fn extract_bool(args: &serde_json::Value, key: &str) -> Option<bool> {
     args.get(key).and_then(|v| v.as_bool())
 }
 
+fn extract_dir_basename(path_str: &str) -> Option<String> {
+    let trimmed = path_str.trim().trim_end_matches(['\\', '/']);
+    if trimmed.is_empty() {
+        return None;
+    }
+    let last = trimmed.rsplit(['\\', '/']).next()?;
+    let cleaned = last.trim();
+    if cleaned.is_empty() || cleaned.ends_with(':') {
+        return None;
+    }
+    Some(cleaned.to_string())
+}
+
+fn build_antigravity_window_hint(
+    cwd: Option<&str>,
+    workspace_paths: &[String],
+    _transcript_path: Option<&str>,
+) -> WindowHint {
+    let mut title_keywords = Vec::new();
+    let workspace_dir = workspace_paths
+        .iter()
+        .map(|s| s.trim())
+        .find(|s| !s.is_empty())
+        .or_else(|| cwd.map(str::trim).filter(|s| !s.is_empty()));
+
+    if let Some(dir) = workspace_dir {
+        if let Some(folder) = extract_dir_basename(dir) {
+            if !folder.eq_ignore_ascii_case("Antigravity") {
+                title_keywords.push(folder);
+            }
+        }
+    }
+    title_keywords.push("Antigravity".to_string());
+
+    WindowHint {
+        process_names: vec!["Antigravity".to_string()],
+        title_keywords,
+        host_pid: None,
+    }
+}
+
 fn format_non_shell_tool(tool_name: &str, args: &serde_json::Value) -> String {
     if args.is_null() {
         return tool_name.to_string();
@@ -398,6 +463,9 @@ mod tests {
         assert_eq!(req.working_dir, "C:\\Users\\anton\\Documents\\GitHub\\glowy");
         assert_eq!(req.explanation.as_deref(), Some("Git status check"));
         assert!(!req.bypass_sandbox);
+        let hint = req.window_hint.as_ref().expect("window_hint should be populated");
+        assert_eq!(hint.process_names, vec!["Antigravity"]);
+        assert_eq!(hint.title_keywords, vec!["glowy", "Antigravity"]);
 
         let raw_bypass = r#"{
             "conversationId": "c1",

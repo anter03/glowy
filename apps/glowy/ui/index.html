@@ -22,7 +22,7 @@
               <circle cx="13.8" cy="13.4" r="1.1" fill="#181B22" />
             </svg>
           </span>
-          <span id="brand-title" class="brand-title">Glowy &bull; Antigravity Gatekeeper</span>
+          <span id="brand-title" class="brand-title">Glowy &bull; AI Agent Gatekeeper</span>
         </div>
 
         <div class="topbar-right">
@@ -57,9 +57,12 @@
             <span class="status-dot" id="status-dot" aria-hidden="true"></span>
             <h1 id="status-title" class="status-title">No active task</h1>
             <span id="status-timer" class="status-timer hidden"></span>
+            <button id="btn-open-agent" class="open-agent-btn hidden" type="button">
+              Open Agent
+            </button>
           </div>
           <p id="status-sub" class="status-sub">
-            When Antigravity wants to execute a command, the full command and working
+            When an AI agent wants to execute a command, the full command and working
             directory will appear here automatically.
           </p>
         </div>
@@ -111,6 +114,8 @@
           <span id="risk-tags" class="risk-tags"></span>
         </div>
 
+        <div id="host-confirm-notice" class="host-confirm-notice hidden"></div>
+
         <p id="explanation-block" class="explanation hidden">
           <strong class="explanation-label">Summary: </strong>
           <span id="field-explanation" class="explanation-body"></span>
@@ -146,6 +151,7 @@
           <div class="actions-right">
             <button id="btn-session" class="btn btn-session" type="button">This session (Alt+S)</button>
             <button id="btn-approve" class="btn btn-approve" type="button">Approve (Alt+Y)</button>
+            <button id="btn-handoff" class="btn btn-handoff hidden" type="button">Open Agent (Alt+Y)</button>
           </div>
         </div>
       </section>

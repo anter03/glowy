@@ -15,15 +15,23 @@
   let downY = 0;
   let recentClickTimes = [];
   let currentDoneHoldSecs = 5;
+  let canFocusAgent = false;
+  let focusAgentLabel = null;
 
   function updateTooltip(status) {
     if (!status || !status.state) {
       root.title = "Glowy — Idle (click to open Control Center, right-click for menu)";
       return;
     }
+    canFocusAgent = Boolean(status.canFocusAgent);
+    focusAgentLabel = status.focusAgentLabel || null;
     const label = status.state.charAt(0).toUpperCase() + status.state.slice(1);
     const detail = status.detail ? ` — ${status.detail}` : "";
-    root.title = `Glowy · ${label}${detail}`;
+    const doneHint =
+      status.state === "done" && canFocusAgent && focusAgentLabel
+        ? ` (click to open ${focusAgentLabel})`
+        : "";
+    root.title = `Glowy · ${label}${detail}${doneHint}`;
   }
 
   root.addEventListener("mousedown", (e) => {
@@ -69,11 +77,28 @@
         }
       }
 
-      // If Done is set to hold until click (done_hold_secs === 0), dismiss Done smoothly.
-      if (mascot.getState() === "done" && currentDoneHoldSecs === 0) {
+      // Option B UX: clicking Glowy in Done (green) state immediately dismisses Done
+      // and brings the active agent window to the foreground (falls back to Control Center
+      // if no host window can be focused).
+      if (mascot.getState() === "done") {
         invoke("dismiss_done").catch((err) =>
           console.error("Failed to dismiss done:", err)
         );
+        if (canFocusAgent) {
+          invoke("focus_agent")
+            .then((focused) => {
+              if (!focused) {
+                return invoke("toggle_card");
+              }
+            })
+            .catch((err) => {
+              console.error("Failed to focus agent:", err);
+              invoke("toggle_card").catch(() => {});
+            });
+          pointerDown = false;
+          startedDrag = false;
+          return;
+        }
       }
 
       invoke("toggle_card").catch((err) =>

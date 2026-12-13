@@ -15,6 +15,7 @@
   const statusView = document.getElementById("status-view");
   const statusTitle = document.getElementById("status-title");
   const statusTimer = document.getElementById("status-timer");
+  const btnOpenAgent = document.getElementById("btn-open-agent");
   const statusSub = document.getElementById("status-sub");
 
   const tabRecent = document.getElementById("tab-recent");
@@ -34,6 +35,7 @@
   const riskBanner = document.getElementById("risk-banner");
   const riskLevel = document.getElementById("risk-level");
   const riskTags = document.getElementById("risk-tags");
+  const hostConfirmNotice = document.getElementById("host-confirm-notice");
   const explanationBlock = document.getElementById("explanation-block");
   const fieldExplanation = document.getElementById("field-explanation");
   const fieldWorkingDir = document.getElementById("field-working-dir");
@@ -42,6 +44,7 @@
 
   const btnApprove = document.getElementById("btn-approve");
   const btnSession = document.getElementById("btn-session");
+  const btnHandoff = document.getElementById("btn-handoff");
   const btnDeny = document.getElementById("btn-deny");
 
   const footerHint = document.getElementById("footer-hint");
@@ -49,6 +52,8 @@
 
   let activeQueueId = null;
   let currentCommand = "";
+  let latestSnapshot = { pendingCount: 0, current: null };
+  let delegateOutsideSandbox = false;
   let busy = false;
   let copyTimer = null;
   let activeTab = "recent";
@@ -59,6 +64,8 @@
     agent: null,
     sessionId: null,
     sinceUnixMs: null,
+    canFocusAgent: false,
+    focusAgentLabel: null,
   };
   let latestActivity = { history: [], grants: [] };
 
@@ -98,6 +105,7 @@
   function setButtonsDisabled(disabled) {
     btnApprove.disabled = disabled;
     btnSession.disabled = disabled;
+    btnHandoff.disabled = disabled;
     btnDeny.disabled = disabled;
   }
 
@@ -131,12 +139,22 @@
     }
   }
 
-  function applySoundConfig(cfgPayload) {
+  function applyUserConfig(cfgPayload) {
     const enabled = cfgPayload && cfgPayload.config ? cfgPayload.config.sound_enabled !== false : true;
     iconSoundOn.classList.toggle("hidden", !enabled);
     iconSoundOff.classList.toggle("hidden", enabled);
     btnMute.classList.toggle("muted", !enabled);
     btnMute.title = enabled ? "Mute sounds" : "Unmute sounds";
+
+    const nextDelegate = Boolean(
+      cfgPayload && cfgPayload.config && cfgPayload.config.delegate_outside_sandbox
+    );
+    if (nextDelegate !== delegateOutsideSandbox) {
+      delegateOutsideSandbox = nextDelegate;
+      if (activeQueueId !== null) {
+        renderSnapshot(latestSnapshot);
+      }
+    }
   }
 
   function setActiveTab(tab) {
@@ -161,6 +179,8 @@
         return { label: "Auto", cls: "cc-badge-session" };
       case "denied":
         return { label: "Denied", cls: "cc-badge-deny" };
+      case "handoff":
+        return { label: "Handoff", cls: "cc-badge-host" };
       default:
         return { label: outcome || "Done", cls: "cc-badge-ok" };
     }
@@ -316,22 +336,33 @@
     if (activeQueueId !== null) return;
     const st = latestStatus.state || "idle";
     const info = STATE_META[st] || STATE_META.idle;
-    const agentName = latestStatus.agent || "Antigravity";
+    const agentName = latestStatus.agent || latestStatus.focusAgentLabel || null;
 
     cardShell.dataset.state = st;
     workingShimmer.classList.toggle("hidden", st !== "working");
-    brandTitle.textContent = `Glowy \u2022 ${agentName} Gatekeeper`;
+    brandTitle.textContent = agentName
+      ? `Glowy \u2022 ${agentName} Gatekeeper`
+      : "Glowy \u2022 AI Agent Gatekeeper";
     statusPill.textContent = info.pill;
     statusTitle.textContent = info.title;
     statusSub.textContent = latestStatus.detail || info.sub;
     footerHint.textContent = info.hint;
     footerMeta.textContent = latestStatus.sessionId || "";
+
+    if (latestStatus.canFocusAgent && latestStatus.focusAgentLabel) {
+      btnOpenAgent.textContent = `Open ${latestStatus.focusAgentLabel}`;
+      btnOpenAgent.classList.remove("hidden");
+    } else {
+      btnOpenAgent.classList.add("hidden");
+    }
+
     updateLiveTimer();
   }
 
   function renderSnapshot(snapshot) {
-    const count = snapshot.pendingCount || 0;
-    const current = snapshot.current || null;
+    latestSnapshot = snapshot || { pendingCount: 0, current: null };
+    const count = latestSnapshot.pendingCount || 0;
+    const current = latestSnapshot.current || null;
 
     if (!current || count === 0) {
       activeQueueId = null;
@@ -371,6 +402,32 @@
       riskTags.textContent = "";
     }
 
+    const useHandoff = Boolean(current.bypassSandbox && delegateOutsideSandbox);
+    const targetAgent = current.agent || "the agent";
+
+    if (current.bypassSandbox) {
+      hostConfirmNotice.textContent = useHandoff
+        ? `Outside sandbox: Glowy will hand this request off to ${targetAgent} (force_ask) and bring it to the foreground for native confirmation.`
+        : `Outside sandbox: if this command modifies protected files outside the workspace, ${targetAgent} may still show a native confirmation prompt after approval.`;
+      hostConfirmNotice.classList.remove("hidden");
+    } else {
+      hostConfirmNotice.textContent = "";
+      hostConfirmNotice.classList.add("hidden");
+    }
+
+    if (useHandoff) {
+      btnApprove.classList.add("hidden");
+      btnSession.classList.add("hidden");
+      btnHandoff.textContent = `Open ${targetAgent} (Alt+Y)`;
+      btnHandoff.classList.remove("hidden");
+      footerHint.textContent = `Press Alt+Y to open ${targetAgent}, Alt+N to deny`;
+    } else {
+      btnApprove.classList.remove("hidden");
+      btnSession.classList.remove("hidden");
+      btnHandoff.classList.add("hidden");
+      footerHint.textContent = STATE_META.request.hint;
+    }
+
     if (current.explanation) {
       fieldExplanation.textContent = current.explanation;
       explanationBlock.classList.remove("hidden");
@@ -379,7 +436,6 @@
       explanationBlock.classList.add("hidden");
     }
 
-    footerHint.textContent = STATE_META.request.hint;
     footerMeta.textContent = current.sessionId;
 
     statusView.classList.add("hidden");
@@ -407,6 +463,7 @@
 
   btnApprove.addEventListener("click", () => sendDecision("approve"));
   btnSession.addEventListener("click", () => sendDecision("approve_session"));
+  btnHandoff.addEventListener("click", () => sendDecision("handoff"));
   btnDeny.addEventListener("click", () => sendDecision("deny"));
   btnClose.addEventListener("click", () => {
     invoke("hide_card").catch((err) => console.error("Failed to hide card:", err));
@@ -419,13 +476,23 @@
   btnMute.addEventListener("click", async () => {
     try {
       const payload = await invoke("toggle_mute");
-      applySoundConfig(payload);
+      applyUserConfig(payload);
     } catch (err) {
       console.error("Failed to toggle mute:", err);
     }
   });
   btnSettings.addEventListener("click", () => {
     invoke("open_settings").catch((err) => console.error("Failed to open settings:", err));
+  });
+  btnOpenAgent.addEventListener("click", async () => {
+    try {
+      await invoke("focus_agent");
+      if (activeQueueId === null) {
+        await invoke("hide_card");
+      }
+    } catch (err) {
+      console.error("Failed to focus agent window:", err);
+    }
   });
 
   tabRecent.addEventListener("click", () => setActiveTab("recent"));
@@ -469,7 +536,7 @@
       }
     });
     await listen("config-updated", (event) => {
-      applySoundConfig(event.payload);
+      applyUserConfig(event.payload);
     });
 
     const [initialQueue, initialStatus, initialActivity, initialConfig] = await Promise.all([
@@ -481,7 +548,7 @@
     if (initialStatus) {
       latestStatus = initialStatus;
     }
-    applySoundConfig(initialConfig);
+    applyUserConfig(initialConfig);
     renderActivity(initialActivity);
     renderSnapshot(initialQueue);
   }
