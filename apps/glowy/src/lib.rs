@@ -564,29 +564,29 @@ fn show_mascot_menu(app: AppHandle, state: State<'_, AppState>) -> Result<(), St
         let tracker = state.tracker.lock().unwrap_or_else(|e| e.into_inner());
         tracker.active_window_hint().map(|(name, _)| name)
     };
-    let settings_item = MenuItemBuilder::with_id("open_settings", "Impostazioni...")
+    let settings_item = MenuItemBuilder::with_id("open_settings", "Settings...")
         .build(&app)
         .map_err(|e| e.to_string())?;
-    let hide_mascot_item = MenuItemBuilder::with_id("toggle_mascot", "Nascondi mascotte (tray)")
+    let hide_mascot_item = MenuItemBuilder::with_id("toggle_mascot", "Hide mascot (tray)")
         .build(&app)
         .map_err(|e| e.to_string())?;
-    let mute_item = CheckMenuItemBuilder::with_id("toggle_mute", "Silenzia suoni")
+    let mute_item = CheckMenuItemBuilder::with_id("toggle_mute", "Mute sounds")
         .checked(is_muted)
         .build(&app)
         .map_err(|e| e.to_string())?;
-    let autostart_item = CheckMenuItemBuilder::with_id("toggle_autostart", "Avvia con Windows")
+    let autostart_item = CheckMenuItemBuilder::with_id("toggle_autostart", "Start with Windows")
         .checked(is_auto_start_enabled())
         .build(&app)
         .map_err(|e| e.to_string())?;
-    let reset_item = MenuItemBuilder::with_id("reset_position", "Reimposta posizione")
+    let reset_item = MenuItemBuilder::with_id("reset_position", "Reset position")
         .build(&app)
         .map_err(|e| e.to_string())?;
-    let quit_item = MenuItemBuilder::with_id("quit", "Esci")
+    let quit_item = MenuItemBuilder::with_id("quit", "Quit")
         .build(&app)
         .map_err(|e| e.to_string())?;
     let mut builder = MenuBuilder::new(&app);
     if let Some(agent_name) = focus_agent_name {
-        let focus_item = MenuItemBuilder::with_id("focus_agent", format!("Apri {agent_name}"))
+        let focus_item = MenuItemBuilder::with_id("focus_agent", format!("Open {agent_name}"))
             .build(&app)
             .map_err(|e| e.to_string())?;
         builder = builder.item(&focus_item).separator();
@@ -1030,19 +1030,18 @@ pub fn run() {
             // Native Windows System Tray icon (quick Show/Hide mascot for screen-sharing,
             // Control Center, Settings, Mute, Reset position, Quit).
             let tray_focus_agent =
-                MenuItemBuilder::with_id("focus_agent", "Apri agente attivo").build(app)?;
+                MenuItemBuilder::with_id("focus_agent", "Open active agent").build(app)?;
             let tray_toggle_mascot =
-                MenuItemBuilder::with_id("toggle_mascot", "Mostra / Nascondi mascotte")
-                    .build(app)?;
+                MenuItemBuilder::with_id("toggle_mascot", "Show / Hide mascot").build(app)?;
             let tray_toggle_card =
-                MenuItemBuilder::with_id("toggle_card", "Apri Control Center").build(app)?;
+                MenuItemBuilder::with_id("toggle_card", "Open Control Center").build(app)?;
             let tray_settings =
-                MenuItemBuilder::with_id("open_settings", "Impostazioni...").build(app)?;
+                MenuItemBuilder::with_id("open_settings", "Settings...").build(app)?;
             let tray_mute =
-                MenuItemBuilder::with_id("toggle_mute", "Silenzia / Riattiva suoni").build(app)?;
+                MenuItemBuilder::with_id("toggle_mute", "Mute / Unmute sounds").build(app)?;
             let tray_reset =
-                MenuItemBuilder::with_id("reset_position", "Reimposta posizione").build(app)?;
-            let tray_quit = MenuItemBuilder::with_id("quit", "Esci").build(app)?;
+                MenuItemBuilder::with_id("reset_position", "Reset position").build(app)?;
+            let tray_quit = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
             let tray_menu = MenuBuilder::new(app)
                 .item(&tray_focus_agent)
                 .separator()

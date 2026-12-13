@@ -51,14 +51,14 @@ Clicking Glowy outside of an active approval request opens a compact Control Cen
 - **Recent history tab**: In-memory circular log of the last **20** resolved commands (never written to disk for privacy), with outcome badges (`Approved`, `Session`, `Auto`, `Denied`, `Host`), timestamps, click-to-expand full command & directory, and a **Copy** button.
 - **Session Grants tab**: Lists all active `Alt+S` grants so you can **Revoke** any individual grant or **Revoke all** without restarting Glowy.
 - **Quick controls & Open `{Agent}`**: 1-click **Open `{Agent}`** focus button (also in the mascot right-click menu and System Tray), **Mute** toggle, and **Settings** gear icon in the header; auto-hides when clicking outside or pressing `Esc` (while active approval requests always stay pinned).
-- **Native Windows System Tray**: Left-click to toggle the Control Center, double-click or use *Mostra / Nascondi mascotte* to hide the floating mascot during screen sharing/calls while keeping gatekeeper protection active.
+- **Native Windows System Tray**: Left-click to toggle the Control Center, double-click or use *Show / Hide mascot* to hide the floating mascot during screen sharing/calls while keeping gatekeeper protection active.
 
 ### 4. Synthesized Web Audio Cues
 - Soft, warm acoustic cues generated via the **Web Audio API** (`apps/glowy/ui/sound.js`)—zero external audio files, zero bloat, zero latency.
 - Distinct cues for `Request`, `Approve`, `Deny`, `Done` (opt-in), and `Poke`, at a gentle `35%` default volume with 1-click Mute in both the card header and right-click menu.
 
 ### 5. Dedicated Settings Window (Live Reload, Skin-Ready)
-Open **Impostazioni...** from the right-click menu or the card gear icon to open a dedicated Dark Glass Settings window (`580×452`) where all changes apply **immediately without restarting Glowy**:
+Open **Settings...** from the right-click menu or the card gear icon to open a dedicated Dark Glass Settings window (`580×452`) where all changes apply **immediately without restarting Glowy**:
 - **General**: *Start with Windows* toggle, *Delegate outside-sandbox commands to agent* toggle (replaces Approve with `Open {Agent}` → `force_ask` + window focus to avoid double prompts in *Request Review* mode), `Done` hold duration (`3s` / `5s` / `10s` / `Until click`), `Working` watchdog (`15m` / `30m` / `1h` / `Off`), `Thinking` watchdog (`5m` / `10m` / `Off`).
 - **Sounds**: Master enable/mute toggle, volume slider (`0–100%`), *Chime on Done* toggle, and live preview buttons (`Test Request`, `Test Done`, `Test Poke`).
 - **Appearance & Skins**: Live mascot size (`Small 88px` / `Normal 112px` / `Large 136px`), *Reset position above clock*, and an extensible skin selector ready for future mascot packs.
@@ -138,7 +138,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\uninstall-windows.ps1 -Remove
 
 ## Configuration & Troubleshooting
 
-User preferences are stored in `%LOCALAPPDATA%\Glowy\config.json` (and can all be edited live from **Impostazioni...**):
+User preferences are stored in `%LOCALAPPDATA%\Glowy\config.json` (and can all be edited live from **Settings...**):
 
 ```json
 {
