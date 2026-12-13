@@ -18,6 +18,7 @@ cmd /c '"C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxil
 
 - Only run `cargo fetch` outside the sandbox when adding or updating crates; keep all builds and tests offline inside the sandbox.
 - If `cargo build -p glowy` fails with `Accesso negato (os error 5)` on `target\debug\glowy.exe`, an existing `glowy.exe` instance is running and must be closed first.
+- On Windows, `Stop-Process` is asynchronous: any script replacing `glowy.exe` must call `Wait-Process` and retry `Copy-Item` before overwriting the binary.
 
 ## 2. Windows Named Pipe ACLs (`crates/ipc`)
 - Production pipes use `\\.\pipe\glowy-<user-SID>` with `PIPE_REJECT_REMOTE_CLIENTS` and a protected DACL `D:P(A;;GA;;;{user_sid})`.
@@ -28,3 +29,5 @@ cmd /c '"C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxil
 - `.agents/hooks.json` runs `command` via `cmd /c` with working directory `.agents\`, so relative binary paths start with `..\target\debug\glowy-hook.exe`.
 - Antigravity discovers `.agents/hooks.json` at session start; open a **new conversation** after enabling `"enabled": true` to test live.
 - Reset `"enabled": false` when resuming normal development.
+- To capture live Antigravity payloads without modifying `hooks.json`, create `%LOCALAPPDATA%\Glowy\hook-debug.enabled` (writes JSONL to `%LOCALAPPDATA%\Glowy\hook-debug.jsonl`; delete `.enabled` when done).
+- Note on Antigravity `BypassSandbox: true`: routine unsandboxed commands route through `glowy-hook`, whereas commands overwriting protected external paths (`~/.gemini/config/hooks.json`, `%LOCALAPPDATA%\Glowy`) can still trigger Antigravity's built-in security prompt before or after `PreToolUse` even in `Auto` mode.
