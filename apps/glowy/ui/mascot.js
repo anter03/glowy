@@ -6,8 +6,8 @@
   const mascot = window.GlowyMascotComponent.mount(root);
 
   const DRAG_THRESHOLD_PX = 4;
-  const POKE_WINDOW_MS = 1200;
-  const POKE_CLICKS_NEEDED = 4;
+  const POKE_WINDOW_MS = 900;
+  const POKE_CLICKS_NEEDED = 3;
 
   let pointerDown = false;
   let startedDrag = false;
@@ -52,14 +52,14 @@
     if (pointerDown && !startedDrag) {
       mascot.triggerSquish();
 
-      // Track rapid pokes for the playful Pokemon-style KO Easter Egg in Idle/Done.
+      // Track rapid pokes for the playful spark-puff reaction (works in all 5 states).
       const now = Date.now();
       recentClickTimes = recentClickTimes.filter((t) => now - t <= POKE_WINDOW_MS);
       recentClickTimes.push(now);
 
       if (recentClickTimes.length >= POKE_CLICKS_NEEDED) {
         recentClickTimes = [];
-        if (mascot.triggerPokeKo()) {
+        if (mascot.triggerPokeSparks()) {
           if (window.GlowySound) {
             window.GlowySound.play("poke");
           }

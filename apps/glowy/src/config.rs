@@ -9,7 +9,7 @@ pub const DEFAULT_THINKING_WATCHDOG_SECS: u64 = 300;
 pub const DEFAULT_WORKING_WATCHDOG_SECS: u64 = 1800;
 pub const DEFAULT_SOUND_ENABLED: bool = true;
 pub const DEFAULT_SOUND_VOLUME: u8 = 35;
-pub const DEFAULT_SOUND_ON_DONE: bool = false;
+pub const DEFAULT_SOUND_ON_DONE: bool = true;
 pub const DEFAULT_MASCOT_SIZE: u32 = 112;
 pub const DEFAULT_MASCOT_SKIN: &str = "classic";
 
@@ -166,7 +166,7 @@ mod tests {
             working_watchdog_secs: 3600,
             sound_enabled: false,
             sound_volume: 60,
-            sound_on_done: true,
+            sound_on_done: false,
             mascot_size: 136,
             mascot_skin: "classic".to_string(),
         };

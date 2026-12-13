@@ -99,43 +99,21 @@ window.GlowyMascotComponent = (() => {
       }),
     ]);
 
-    // Easter Egg (Poke KO): Pokemon-style X-eyes + orbiting dizzy stars (hidden unless .poke-ko is active)
-    const vfxKo = svgEl("g", { class: "vfx-ko" }, [
-      svgEl("ellipse", {
-        cx: "60",
-        cy: "20",
-        rx: "20",
-        ry: "5.5",
-        fill: "none",
-        stroke: "#FDE68A",
-        "stroke-width": "1.6",
-        "stroke-dasharray": "6 6",
-        opacity: "0.9",
-      }),
+    // Poke reaction (Option A): state-colored spark puff around the flame (never covers the face)
+    const vfxSparks = svgEl("g", { class: "vfx-sparks" }, [
+      svgEl("circle", { class: "spark sp1", cx: "32", cy: "38", r: "2.8", fill: "var(--spark-color)" }),
+      svgEl("circle", { class: "spark sp2", cx: "88", cy: "36", r: "2.6", fill: "var(--spark-color)" }),
       svgEl("path", {
-        class: "ko-star ks1",
-        d: "M42 15 L43.4 18.6 L47 20 L43.4 21.4 L42 25 L40.6 21.4 L37 20 L40.6 18.6 Z",
-        fill: "#FDE68A",
+        class: "spark sp3",
+        d: "M60 12 L61.6 15.8 L65.5 17.5 L61.6 19.2 L60 23 L58.4 19.2 L54.5 17.5 L58.4 15.8 Z",
+        fill: "#FFFBEB",
       }),
+      svgEl("circle", { class: "spark sp4", cx: "24", cy: "60", r: "2.1", fill: "#FFFBEB" }),
+      svgEl("circle", { class: "spark sp5", cx: "96", cy: "58", r: "2.2", fill: "var(--spark-color)" }),
       svgEl("path", {
-        class: "ko-star ks2",
-        d: "M78 15 L79.4 18.6 L83 20 L79.4 21.4 L78 25 L76.6 21.4 L73 20 L76.6 18.6 Z",
-        fill: "#BFF3FF",
-      }),
-      // Soft eye-mask circles + crisp X-eyes positioned cleanly over the flame-ghost's eyes
-      svgEl("circle", { cx: "48.5", cy: "63.5", r: "6.4", fill: "#182230", opacity: "0.88" }),
-      svgEl("circle", { cx: "71.5", cy: "63.5", r: "6.4", fill: "#182230", opacity: "0.88" }),
-      svgEl("path", {
-        d: "M45.2 60.2 L51.8 66.8 M51.8 60.2 L45.2 66.8",
-        stroke: "#F8FAFC",
-        "stroke-width": "2.2",
-        "stroke-linecap": "round",
-      }),
-      svgEl("path", {
-        d: "M68.2 60.2 L74.8 66.8 M74.8 60.2 L68.2 66.8",
-        stroke: "#F8FAFC",
-        "stroke-width": "2.2",
-        "stroke-linecap": "round",
+        class: "spark sp6",
+        d: "M38 22 L39.2 24.8 L42 26 L39.2 27.2 L38 30 L36.8 27.2 L34 26 L36.8 24.8 Z",
+        fill: "var(--spark-color)",
       }),
     ]);
 
@@ -146,7 +124,7 @@ window.GlowyMascotComponent = (() => {
         viewBox: "0 0 120 120",
         "aria-hidden": "true",
       },
-      [vfxIdle, vfxThinking, vfxWorking, vfxRequest, vfxDone, vfxKo]
+      [vfxIdle, vfxThinking, vfxWorking, vfxRequest, vfxDone, vfxSparks]
     );
   }
 
@@ -191,15 +169,7 @@ window.GlowyMascotComponent = (() => {
     container.replaceChildren(stage);
 
     let currentState = "idle";
-    let koTimer = null;
-
-    function clearKo() {
-      if (koTimer) {
-        clearTimeout(koTimer);
-        koTimer = null;
-      }
-      stage.classList.remove("poke-ko");
-    }
+    let pokeTimer = null;
 
     function applyState(stateName) {
       const normalized = VALID_STATES.has(stateName) ? stateName : "idle";
@@ -207,11 +177,6 @@ window.GlowyMascotComponent = (() => {
       currentState = normalized;
       stage.dataset.state = normalized;
       fallbackOrb.dataset.state = normalized;
-
-      // Interrupt Easter Egg immediately if real agent activity starts.
-      if (normalized === "request" || normalized === "working" || normalized === "thinking") {
-        clearKo();
-      }
 
       const useFallback = failed.has(normalized);
       fallbackOrb.classList.toggle("hidden", !useFallback);
@@ -233,15 +198,18 @@ window.GlowyMascotComponent = (() => {
       stage.classList.add("click-squish");
     }
 
-    function triggerPokeKo() {
-      if (currentState !== "idle" && currentState !== "done") return false;
-      clearKo();
+    function triggerPokeSparks() {
+      if (pokeTimer) {
+        clearTimeout(pokeTimer);
+        pokeTimer = null;
+      }
+      stage.classList.remove("poke-annoyed");
       void stage.offsetWidth;
-      stage.classList.add("poke-ko");
-      koTimer = setTimeout(() => {
-        stage.classList.remove("poke-ko");
-        koTimer = null;
-      }, 1650);
+      stage.classList.add("poke-annoyed");
+      pokeTimer = setTimeout(() => {
+        stage.classList.remove("poke-annoyed");
+        pokeTimer = null;
+      }, 780);
       return true;
     }
 
@@ -249,7 +217,7 @@ window.GlowyMascotComponent = (() => {
       setState: applyState,
       getState: () => currentState,
       triggerSquish,
-      triggerPokeKo,
+      triggerPokeSparks,
     };
   }
 

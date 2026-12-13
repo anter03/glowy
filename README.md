@@ -34,7 +34,7 @@ Floats above the system clock by default, draggable across multi-monitor setups,
 | **Done** | Emerald green | `Stop` (`fullyIdle: true`, top-level turn) | Turn completed (configurable hold, default `5s`) |
 
 - **Subtle hover feedback**: Soft glow & scale micro-feedback plus a live OS tooltip (`title`) on steady hover—no intrusive popups near the taskbar.
-- **Playful click interactions**: Elastic *squish & bounce* on click, instant `Done` dismissal when `done_hold_secs` is set to `0`, and a hidden **Pokémon-style KO Easter Egg** (`× ×` eyes + orbiting stars) on 4 rapid clicks in `Idle`/`Done` (immediately interrupted by real agent activity).
+- **Playful click interactions**: Elastic *squish & bounce* on click, instant `Done` dismissal when `done_hold_secs` is set to `0`, and a state-colored **spark-puff shake** reaction on 3 rapid clicks (works across all 5 states without ever obscuring the painted face).
 
 ### 2. Fail-Safe Gatekeeper, Risk Highlighter & Request-Only Global Shortcuts
 - **Deterministic Risk Highlighter**: Local rule-based classifier flags high-risk commands (`rm -rf`, `Remove-Item -Recurse/-Force`, `git push --force`, `git reset --hard`, `curl | sh`, `iwr | iex`, `Set-ExecutionPolicy`) with a red **HIGH RISK** banner and medium-risk commands (`BypassSandbox: true`, `git push`, package publish) with an amber **CAUTION** banner.
@@ -148,7 +148,7 @@ User preferences are stored in `%LOCALAPPDATA%\Glowy\config.json` (and can all b
   "working_watchdog_secs": 1800,
   "sound_enabled": true,
   "sound_volume": 35,
-  "sound_on_done": false,
+  "sound_on_done": true,
   "mascot_size": 112,
   "mascot_skin": "classic"
 }
@@ -162,7 +162,7 @@ User preferences are stored in `%LOCALAPPDATA%\Glowy\config.json` (and can all b
 | `working_watchdog_secs` | `1800` | Seconds before a long build or background task returns to **Idle** (`0` = off) |
 | `sound_enabled` | `true` | Enable/mute synthesized Web Audio cues |
 | `sound_volume` | `35` | Audio volume percentage (`0–100`) |
-| `sound_on_done` | `false` | Also play a subtle completion chime when a turn finishes (`Done`) |
+| `sound_on_done` | `true` | Play a subtle completion chime when a turn finishes (`Done`) |
 | `mascot_size` | `112` | Mascot overlay size in px (`88`, `112`, or `136`, clamped `72–160`) |
 | `mascot_skin` | `"classic"` | Active mascot skin identifier (extensible for future skin packs) |
 
