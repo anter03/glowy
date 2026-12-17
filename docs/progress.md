@@ -1,7 +1,7 @@
 # Glowy — Development Progress
 
 ## Current Milestone
-**Milestone 15a — Agent-Neutral Hook Engine (ADR-020)** — *Implemented, awaiting `cargo test --workspace` verification and user approval*
+**Milestone 15 (a–d) — Claude Code Support (ADR-020, ADR-021)** — *Implemented on `feat/m15-claude-code`; awaiting CI and a live Claude Code test before opening the PR*
 *(See `docs/roadmap.md` for upcoming Milestones 14–15.)*
 
 ## Environment Check
@@ -43,7 +43,11 @@
 - [x] **Milestone 11**: Native Windows System Tray icon (`TrayIconBuilder`) with 1-click *Show/Hide Mascot* for screen sharing, Control Center, Settings, Mute, Reset position, and Quit
 - [x] **Milestone 12**: Integrated Hook Diagnostics in Settings → Status (`hook-debug.enabled` toggle, latest 15 `hook-debug.jsonl` entries via `textContent`, Clear log), agent-neutral `BypassSandbox` host-confirmation notices in approval card + `Working` tooltip, opt-in `delegate_outside_sandbox` handoff toggle (`Open {Agent}` → `force_ask` + window focus), and agent-neutral `WindowHint` + Win32 `Open {Agent}` focus (1-click on `Done`, Control Center button, context menu & tray)
 - [x] **Milestone 13**: Opt-in Command Allowlist (`Settings → Rules`) with 1-click recommended presets (`git status/diff/log`, `cargo test/check/clippy`, `Get-Date`), strict anti-chaining & anti-`BypassSandbox` safety guards, `Rule` badge in Recent history, and reliable `setPointerCapture` + `GetCursorPos` mascot dragging
-- [ ] **Milestone 15a**: Agent-neutral hook engine. `HookEvent` moved to `crates/protocol` (with `is_gatekeeper()`), `AdapterKind` dispatch in `crates/hook/src/adapter.rs`, `--agent` sniffing for panic and argument-error fallbacks, `AgentKind::ClaudeCode`, and neutral console-prompt wording. No behavior change for Antigravity. *(Written on a machine without Rust; needs a local `cargo test --workspace` run.)*
+- [x] **Milestone 15a**: Agent-neutral hook engine. `HookEvent` moved to `crates/protocol` (with `is_gatekeeper()`), `AdapterKind` dispatch in `crates/hook/src/adapter.rs`, `--agent` sniffing for panic and argument-error fallbacks, `AgentKind::ClaudeCode`, and neutral console-prompt wording. No behavior change for Antigravity. *(CI green on PR #1, commit `100a5c7`.)*
+- [ ] **Milestones 15b–15d**: `crates/adapter-claude-code` (`PermissionRequest` gate, lifecycle states), host window PID resolution, installer/uninstaller `-Agent claude-code|all` with `scripts/glowy-claude-hooks.ps1` (+ PowerShell tests), Settings → Status *Claude Code Hook* card, CI artifacts, README. *(Pending CI and live test.)*
+
+## Environment Notes
+- Some development machines have no Rust toolchain; rely on GitHub Actions CI (`test-windows`, which runs on `feat/**` pushes and uploads `glowy-windows-x64-<sha>` artifacts) to compile, test, and obtain binaries for live testing.
 
 ## Deferred
 - Live command logs

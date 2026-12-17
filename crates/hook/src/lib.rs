@@ -239,6 +239,13 @@ where
         }
     }
 
+    if !cfg.adapter.supports_event(cfg.event) {
+        return Err(format!(
+            "event {:?} is not supported by the {:?} adapter",
+            cfg.event, cfg.adapter
+        ));
+    }
+
     Ok(cfg)
 }
 
@@ -267,12 +274,15 @@ pub fn handle_state_hook(raw_stdin: &str, cfg: &HookConfig) -> String {
 /// Same as `handle_state_hook`, also returning a diagnostic outcome summary.
 pub fn handle_state_hook_with_trace(raw_stdin: &str, cfg: &HookConfig) -> (String, String) {
     let ack = cfg.adapter.ack_stdout(cfg.event).to_string();
-    let event = match cfg.adapter.parse_state_event(raw_stdin, cfg.event) {
+    let mut event = match cfg.adapter.parse_state_event(raw_stdin, cfg.event) {
         Ok(ev) => ev,
         Err(err) => {
             return (ack, format!("state_parse_err: {err}"));
         }
     };
+    if cfg.adapter.wants_host_pid() {
+        attach_host_pid(&mut event.window_hint);
+    }
 
     let summary = format!(
         "state={:?},session={},detail={}",
@@ -318,13 +328,16 @@ pub fn handle_payload(raw_stdin: &str, cfg: &HookConfig) -> ApprovalDecision {
 
 /// Same as `handle_payload`, also returning a diagnostic outcome summary.
 pub fn handle_payload_with_trace(raw_stdin: &str, cfg: &HookConfig) -> (ApprovalDecision, String) {
-    let request = match cfg.adapter.parse_approval_request(raw_stdin) {
+    let mut request = match cfg.adapter.parse_approval_request(raw_stdin, cfg.event) {
         Ok(req) => req,
         Err(err) => {
             let msg = format!("Glowy rejected invalid hook payload: {err}");
             return (cfg.fallback.to_decision(msg), format!("parse_err: {err}"));
         }
     };
+    if cfg.adapter.wants_host_pid() {
+        attach_host_pid(&mut request.window_hint);
+    }
 
     let meta = format!("tool={},session={}", request.tool_name, request.session_id);
     let decision = request_decision_with_timeout(request, cfg);
@@ -332,9 +345,21 @@ pub fn handle_payload_with_trace(raw_stdin: &str, cfg: &HookConfig) -> (Approval
     (decision, trace)
 }
 
-/// Serializes the decision for the configured agent adapter.
-pub fn format_output(decision: &ApprovalDecision, adapter: AdapterKind) -> String {
-    adapter.format_decision(decision)
+/// Serializes the decision for the configured agent adapter and gatekeeper event.
+pub fn format_output(decision: &ApprovalDecision, adapter: AdapterKind, event: HookEvent) -> String {
+    adapter.format_decision(decision, event)
+}
+
+/// Best-effort: records the PID of the nearest ancestor process that owns a
+/// visible top-level window (terminal, IDE, or desktop app hosting the agent)
+/// so Glowy can focus the exact host window. Never fails the hook.
+fn attach_host_pid(hint: &mut Option<glowy_protocol::WindowHint>) {
+    let found = std::panic::catch_unwind(platform::find_host_window_pid)
+        .ok()
+        .flatten();
+    if let Some(pid) = found {
+        hint.get_or_insert_with(Default::default).host_pid = Some(pid);
+    }
 }
 
 fn request_decision_with_timeout(request: ApprovalRequest, cfg: &HookConfig) -> ApprovalDecision {
@@ -465,8 +490,91 @@ mod tests {
         };
         let decision = handle_payload(valid_payload(), &cfg);
         assert!(matches!(decision, ApprovalDecision::FallbackAsk { .. }));
-        let json = format_output(&decision, cfg.adapter);
+        let json = format_output(&decision, cfg.adapter, cfg.event);
         assert!(json.contains(r#""decision":"force_ask""#));
+    }
+
+    fn claude_permission_payload() -> &'static str {
+        r#"{
+            "session_id": "sess-1",
+            "cwd": "C:\\workspace\\glowy",
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Bash",
+            "tool_input": { "command": "cargo test" }
+        }"#
+    }
+
+    fn claude_cfg() -> HookConfig {
+        HookConfig {
+            adapter: AdapterKind::ClaudeCode,
+            event: HookEvent::PermissionRequest,
+            prompt_mode: PromptMode::None,
+            ..HookConfig::default()
+        }
+    }
+
+    #[test]
+    fn claude_unreachable_ui_defers_to_native_dialog() {
+        let cfg = claude_cfg();
+        let decision = handle_payload(claude_permission_payload(), &cfg);
+        assert!(matches!(decision, ApprovalDecision::FallbackAsk { .. }));
+        assert_eq!(format_output(&decision, cfg.adapter, cfg.event), "{}");
+    }
+
+    #[test]
+    fn claude_invalid_payload_with_deny_fallback_denies() {
+        let cfg = HookConfig {
+            fallback: FallbackMode::Deny,
+            ..claude_cfg()
+        };
+        let decision = handle_payload("{broken", &cfg);
+        assert!(matches!(decision, ApprovalDecision::Deny { .. }));
+        let out = format_output(&decision, cfg.adapter, cfg.event);
+        assert!(out.contains(r#""behavior":"deny""#), "{out}");
+    }
+
+    #[test]
+    fn claude_timeout_never_allows() {
+        let cfg = HookConfig {
+            timeout: Duration::from_millis(50),
+            prompt_mode: PromptMode::Hang,
+            ..claude_cfg()
+        };
+        let decision = handle_payload(claude_permission_payload(), &cfg);
+        assert!(matches!(decision, ApprovalDecision::FallbackAsk { .. }));
+        assert!(!format_output(&decision, cfg.adapter, cfg.event).contains("allow"));
+    }
+
+    #[test]
+    fn claude_state_hooks_always_ack_with_empty_object() {
+        let cfg = HookConfig {
+            event: HookEvent::Stop,
+            ..claude_cfg()
+        };
+        let (out, trace) = handle_state_hook_with_trace(
+            r#"{"session_id":"sess-1","hook_event_name":"Stop"}"#,
+            &cfg,
+        );
+        assert_eq!(out, "{}");
+        assert!(trace.contains("Done"), "{trace}");
+        let (out, _) = handle_state_hook_with_trace("{garbage", &cfg);
+        assert_eq!(out, "{}");
+    }
+
+    #[test]
+    fn parse_args_rejects_events_unsupported_by_the_adapter() {
+        let ok = parse_args([
+            "glowy-hook",
+            "--agent",
+            "claude-code",
+            "--event",
+            "PermissionRequest",
+        ]);
+        assert!(ok.is_ok());
+        let wrong = parse_args(["glowy-hook", "--agent", "antigravity", "--event", "PermissionRequest"]);
+        assert!(wrong.is_err());
+        let wrong = parse_args(["glowy-hook", "--agent", "claude-code", "--event", "PreInvocation"]);
+        assert!(wrong.is_err());
     }
 
     #[test]

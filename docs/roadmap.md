@@ -23,10 +23,10 @@ This document tracks prioritized post-Milestone 9 improvements for Glowy so idea
 - Dynamic skin pack loader reading custom sprite sets (`idle/thinking/working/request/done.webp` or `.png`) from `%LOCALAPPDATA%\Glowy\skins\<pack>\` and exposing them live in Settings → **Appearance & Skins**.
 
 ## Milestone 15 — Multi-Agent Adapters & `v0.1.0` Public Release
-- **15a** *(Implemented, pending local verification)*: Agent-neutral hook engine (`HookEvent` in `crates/protocol`, `AdapterKind` dispatch in `crates/hook/src/adapter.rs`, `AgentKind::ClaudeCode`). See ADR-020.
-- **15b**: `crates/adapter-claude-code` gating on Claude Code `PermissionRequest`, lifecycle state mapping, and tests built from captured live payloads.
-- **15c**: Installer, uninstaller, and Settings → Status diagnostics for `~/.claude/settings.json` (exec-form `args`, explicit `timeout`).
-- **15d**: Claude Code host window focus (Windows Terminal / VS Code / Claude desktop) via `WindowHint.host_pid`, plus README updates.
+- **15a** *(Completed, CI green)*: Agent-neutral hook engine (`HookEvent` in `crates/protocol`, `AdapterKind` dispatch in `crates/hook/src/adapter.rs`, `AgentKind::ClaudeCode`). See ADR-020.
+- **15b** *(Implemented, pending live test)*: `crates/adapter-claude-code` gating on Claude Code `PermissionRequest`, lifecycle state mapping. See ADR-021.
+- **15c** *(Implemented, pending live test)*: Installer `-Agent claude-code|all`, uninstaller, and Settings → Status diagnostics for `~/.claude/settings.json`.
+- **15d** *(Implemented, pending live test)*: Claude Code host window focus via `WindowHint.host_pid`, plus README updates.
 - Further adapter crates (e.g. `crates/adapter-gemini-cli`) reusing the existing `protocol`, `ipc`, and FIFO queue unchanged.
 - Global hotkey (e.g. `Alt+G`) to toggle the Control Center and a small pending-count badge on the mascot when `pending_count >= 2`.
 - Tag `v0.1.0` to trigger `.github/workflows/release.yml` and publish `glowy-v0.1.0-windows-x64.zip` + `SHA256SUMS.txt` on GitHub Releases.

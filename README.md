@@ -8,7 +8,7 @@
 
 A lightweight, always-on-top desktop gatekeeper mascot for AI coding agents on **Windows 11**, built with **Tauri v2 (Rust)** and zero frontend frameworks.
 
-When **Antigravity** wants to run a shell command, Glowy wakes up, displays the **full command and working directory as plain text**, and lets you approve, approve for the current session, or deny it—without ever auto-approving on error.
+When **Antigravity** or **Claude Code** wants to run a shell command (or another gated tool), Glowy wakes up, displays the **full command and working directory as plain text**, and lets you approve, approve for the current session, or deny it—without ever auto-approving on error.
 
 <p align="center">
   <img src="apps/glowy/ui/assets/idle.webp" width="96" alt="Idle" title="Idle" />
@@ -25,13 +25,13 @@ When **Antigravity** wants to run a shell command, Glowy wakes up, displays the 
 ### 1. Always-Visible Animated Mascot (60 fps)
 Floats above the system clock by default, draggable across multi-monitor setups, remembers its position, and automatically resets if it ever ends up off-screen.
 
-| State | Color | Trigger (`hooks.json`) | Meaning |
-| :--- | :--- | :--- | :--- |
-| **Idle** | Light blue | Startup / `SessionStart` / after `Done` | No active task |
-| **Thinking** | Warm yellow | `PreInvocation` / `PostToolUse` | Agent is reasoning or processing results |
-| **Working** | Amber | Approved command / `Stop` (`fullyIdle: false`) | Command or background task is running |
-| **Request** | Coral | `PreToolUse` | Command approval required (card opens automatically) |
-| **Done** | Emerald green | `Stop` (`fullyIdle: true`, top-level turn) | Turn completed (configurable hold, default `5s`) |
+| State | Color | Antigravity trigger | Claude Code trigger | Meaning |
+| :--- | :--- | :--- | :--- | :--- |
+| **Idle** | Light blue | Startup / `SessionStart` / after `Done` | `SessionStart` / `SessionEnd` / after `Done` | No active task |
+| **Thinking** | Warm yellow | `PreInvocation` / `PostToolUse` | `UserPromptSubmit` / `PostToolUse` / `PostToolUseFailure` / `SubagentStop` | Agent is reasoning or processing results |
+| **Working** | Amber | Approved command / `Stop` (`fullyIdle: false`) | Approved command / `Stop` with background tasks | Command or background task is running |
+| **Request** | Coral | `PreToolUse` | `PermissionRequest` | Approval required (card opens automatically) |
+| **Done** | Emerald green | `Stop` (`fullyIdle: true`, top-level turn) | `Stop` | Turn completed (configurable hold, default `5s`) |
 
 - **Subtle hover feedback**: Soft glow & scale micro-feedback plus a live OS tooltip (`title`) on steady hover—no intrusive popups near the taskbar.
 - **Playful click interactions & 1-click return to agent**: Elastic *squish & bounce* on click, 1-click on green `Done` to dismiss and bring `{Agent}` straight to the foreground, and a state-colored **spark-puff shake** reaction on 3 rapid clicks (works across all 5 states without ever obscuring the painted face).
@@ -69,7 +69,7 @@ Open **Settings...** from the right-click menu or the card gear icon to open a d
 
 ## Security & Fail-Safe Guarantees
 
-Antigravity's user/workspace `hooks.json` hooks **fail open** on crashes, non-zero exits, invalid JSON, or hook timeouts. Glowy is engineered around that invariant:
+Antigravity's user/workspace `hooks.json` hooks **fail open** on crashes, non-zero exits, invalid JSON, or hook timeouts. Glowy is engineered around that invariant (and applies the same guarantees to Claude Code, whose failed or timed-out hooks fall back to its normal permission flow):
 
 1. **Never auto-approves on error**: `glowy-hook.exe` wraps its entire execution in `catch_unwind` and always exits with code `0`, emitting strict protojson `{"decision":"force_ask",...}` (or `"deny"` with `--fallback deny`) if Glowy is closed, unreachable, times out, or receives malformed input.
 2. **Internal timeout guard**: `hooks.json` is configured with an `86400s` (24-hour) timeout by default (configurable via `-ApprovalTimeoutSecs`) while `glowy-hook.exe` enforces a strictly shorter internal timeout (`86340s`), ensuring the hook always responds safely before Antigravity can fail open.
@@ -88,6 +88,8 @@ Antigravity's user/workspace `hooks.json` hooks **fail open** on crashes, non-ze
   - Local per-user Named Pipe `\\.\pipe\glowy-<SID>`
   - Per-user config file `%LOCALAPPDATA%\Glowy\config.json`
   - Antigravity user hook config `%USERPROFILE%\.gemini\config\hooks.json` (only the `"glowy-gatekeeper"` key is added/removed; all other hooks are preserved)
+  - Claude Code user settings `%USERPROFILE%\.claude\settings.json` (or `%CLAUDE_CONFIG_DIR%\settings.json`), only with `-Agent claude-code` / `-Agent all`: only handlers pointing to `glowy-hook.exe` are added/removed, all other hooks and settings are preserved, and the previous file is kept as `settings.json.glowy-backup`
+  - Win32 process snapshot (`CreateToolhelp32Snapshot`) inside `glowy-hook.exe` for Claude Code, to find the terminal/IDE window hosting the session (read-only, never leaves the machine)
   - Win32 APIs for monitor work areas (`EnumDisplayMonitors`), global hotkeys while a request is active (`RegisterHotKey`), and token SID lookup (`OpenProcessToken`)
 
 ---
@@ -101,6 +103,7 @@ Antigravity's user/workspace `hooks.json` hooks **fail open** on crashes, non-ze
    powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
    ```
    Optional flags:
+   - `-Agent antigravity` (default), `-Agent claude-code`, or `-Agent all` — which agent(s) to register Glowy's hooks for. See [Using Glowy with Claude Code](#using-glowy-with-claude-code).
    - `-Matcher "run_command"` (default) — intercept shell commands only (`run_command`). Pass `-Matcher "run_command|write_file|edit_file"` to also gate file edits without prompting on read-only/UI status tools, or `-Matcher "*"` to gate every tool call.
    - `-DisableConflictingHooks` — automatically set `"enabled": false` on any other active `PreToolUse` gatekeepers in `%USERPROFILE%\.gemini\config\hooks.json` (for example `coucou`). Antigravity executes all active `PreToolUse` hooks sequentially: if another closed gatekeeper returns `{"decision":"ask"}`, Antigravity will display a duplicate native permission prompt/toast even after you approve in Glowy.
    - `-Fallback deny` — hard-block commands instead of falling back to Antigravity's native prompt when Glowy is closed.
@@ -117,6 +120,22 @@ cargo build --workspace --release
 powershell -ExecutionPolicy Bypass -File .\scripts\install-windows.ps1
 ```
 
+### Using Glowy with Claude Code
+Glowy works with Claude Code in any host (Windows Terminal, VS Code, or the Claude desktop app). Register its hooks with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -Agent claude-code
+```
+
+- **Gate on `PermissionRequest`**: Glowy appears only when Claude Code would show its own permission dialog, so Claude Code's own allow/deny rules and permission modes keep working and you never get two prompts for the same action. *Approve* answers `allow`, *Deny* answers `deny` (Claude receives the reason), and Alt+S grants stay scoped to the exact `(session, command, directory)` tuple.
+- **Fail-safe fallback**: if Glowy is closed, times out, or the payload is invalid, `glowy-hook.exe` answers with **no decision** (`{}`) and Claude Code shows its native permission dialog. With `-Fallback deny` it answers `deny` instead. No error path ever answers `allow`.
+- **Exec-form hooks**: the installer writes `"command": "<path>\\glowy-hook.exe"` plus an `"args"` array, so Claude Code starts the hook directly (no Git Bash or PowerShell in between, no quoting issues with spaces).
+- **Lifecycle hooks**: `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStop`, and `SessionEnd` drive the mascot states. They always answer `{}` within 1–2 s and never block or continue Claude.
+- **Open Claude Code**: `glowy-hook.exe` records the nearest ancestor process that owns a visible window (your terminal, VS Code, or Claude desktop), so *Open {Agent}* and the 1-click on green `Done` focus the right window.
+- **Settings → Status** shows a separate *Claude Code Hook* card (install state, matcher, timeout, other `PermissionRequest` hooks that might answer first, and the settings file path).
+- **`-ClaudeMatcher`** (default `*`) limits which tools Glowy gates, for example `-ClaudeMatcher "Bash|PowerShell"`. **`-ClaudeSettingsPath`** targets a different settings file.
+- Start a **new Claude Code session** after installing so it loads the updated hooks.
+
 ---
 
 ## Uninstallation
@@ -127,7 +146,7 @@ Run the uninstaller from the extracted release zip or from the repository:
 powershell -ExecutionPolicy Bypass -File .\scripts\uninstall-windows.ps1
 ```
 
-This cleanly removes `"glowy-gatekeeper"` from `%USERPROFILE%\.gemini\config\hooks.json` (keeping all your other hooks intact), deletes the Start Menu and Startup shortcuts, and removes `%LOCALAPPDATA%\Glowy\bin\`.
+This cleanly removes `"glowy-gatekeeper"` from `%USERPROFILE%\.gemini\config\hooks.json` and every Glowy handler from Claude Code's `settings.json` (keeping all your other hooks and settings intact), deletes the Start Menu and Startup shortcuts, and removes `%LOCALAPPDATA%\Glowy\bin\`.
 
 To also remove your saved position and preferences (`%LOCALAPPDATA%\Glowy\config.json`), pass `-RemoveConfig`:
 
@@ -192,10 +211,12 @@ glowy/
 ├── crates/
 │   ├── protocol/              # Agent-neutral internal types, WindowHint & SessionGrantKey
 │   ├── adapter-antigravity/   # Antigravity hooks.json camelCase parser & protojson output
+│   ├── adapter-claude-code/   # Claude Code snake_case parser & hookSpecificOutput serializer
 │   ├── ipc/                   # Local IPC (Windows Named Pipe under platform/)
-│   └── hook/                  # Fail-safe `glowy-hook` binary (+ opt-in JSONL diagnostics)
+│   └── hook/                  # Fail-safe `glowy-hook` binary, adapter dispatch (+ opt-in JSONL diagnostics)
 ├── apps/glowy/                # Tauri v2 app (FIFO queue, history, state machine, vanilla UI)
 │   ├── src/diagnostics.rs     # Opt-in hook-debug.enabled toggle & hook-debug.jsonl reader
+│   ├── src/hook_status.rs     # Read-only Claude Code settings.json health check
 │   ├── src/risk.rs            # Local deterministic command risk highlighter
 │   ├── src/rules.rs           # Opt-in allowlist rules with shell-chaining & sandbox guards
 │   ├── src/platform/          # OS-isolated monitors, Startup shortcut, hotkeys & window focus
@@ -204,7 +225,7 @@ glowy/
 │       ├── sound.js            # Zero-dependency Web Audio API sound synthesizer
 │       ├── index.html / app.js # Approval card + Control Center (Recent & Session Grants)
 │       └── settings.html/js/css # Dedicated Dark Glass Settings window (live config reload)
-├── scripts/                   # Per-user Windows install & uninstall PowerShell scripts
+├── scripts/                   # Per-user Windows install/uninstall scripts, Claude settings helper & its tests
 └── docs/                      # Architecture decisions (decisions.md), progress & roadmap
 ```
 

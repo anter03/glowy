@@ -2,8 +2,6 @@
 //!
 //! All agent-specific formats (e.g., Antigravity hooks.json payloads) must be
 //! translated into these types inside dedicated adapter crates.
-//!
-//! `AgentKind::ClaudeCode` is reserved for the upcoming Claude Code adapter.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -29,35 +27,60 @@ impl fmt::Display for AgentKind {
 
 /// Agent-neutral lifecycle hook events understood by the `glowy-hook` engine.
 ///
-/// Adapters map their agent's native event names onto this set. Exactly one
-/// event (`PreToolUse`) is the blocking gatekeeper; every other event is a
-/// non-blocking mascot state update that must never slow the agent down.
+/// This is the union of the events supported by all adapters; each adapter
+/// declares which subset it handles. Gatekeeper events (`PreToolUse`,
+/// `PermissionRequest`) block the agent until a decision is returned; every
+/// other event is a non-blocking mascot state update that must never slow the
+/// agent down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HookEvent {
+    /// Before a tool runs (Antigravity gatekeeper; optional Claude Code gatekeeper).
     PreToolUse,
+    /// Claude Code is about to show its own permission dialog (Claude Code gatekeeper).
+    PermissionRequest,
     PostToolUse,
+    /// A tool call failed (Claude Code).
+    PostToolUseFailure,
+    /// The agent starts reasoning on its next step (Antigravity).
     PreInvocation,
+    /// The user submitted a prompt (Claude Code).
+    UserPromptSubmit,
     SessionStart,
     Stop,
+    /// A subagent finished (Claude Code).
+    SubagentStop,
+    /// The session ended (Claude Code).
+    SessionEnd,
 }
 
 impl HookEvent {
     /// Parses a `--event` CLI value (case-insensitive, accepts kebab/snake case).
     pub fn parse_cli(value: &str) -> Result<Self, String> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "pretooluse" | "pre-tool-use" | "pre_tool_use" => Ok(Self::PreToolUse),
-            "posttooluse" | "post-tool-use" | "post_tool_use" => Ok(Self::PostToolUse),
-            "preinvocation" | "pre-invocation" | "pre_invocation" => Ok(Self::PreInvocation),
-            "sessionstart" | "session-start" | "session_start" => Ok(Self::SessionStart),
+        let normalized: String = value
+            .trim()
+            .chars()
+            .filter(|c| *c != '-' && *c != '_')
+            .collect::<String>()
+            .to_ascii_lowercase();
+        match normalized.as_str() {
+            "pretooluse" => Ok(Self::PreToolUse),
+            "permissionrequest" => Ok(Self::PermissionRequest),
+            "posttooluse" => Ok(Self::PostToolUse),
+            "posttoolusefailure" => Ok(Self::PostToolUseFailure),
+            "preinvocation" => Ok(Self::PreInvocation),
+            "userpromptsubmit" => Ok(Self::UserPromptSubmit),
+            "sessionstart" => Ok(Self::SessionStart),
             "stop" => Ok(Self::Stop),
-            other => Err(format!("unsupported hook event: {other}")),
+            "subagentstop" => Ok(Self::SubagentStop),
+            "sessionend" => Ok(Self::SessionEnd),
+            _ => Err(format!("unsupported hook event: {}", value.trim())),
         }
     }
 
-    /// Returns `true` for the blocking approval event that must always emit a
-    /// fail-safe decision (`force_ask` / `deny`, never `allow`) on error.
+    /// Returns `true` for blocking approval events that must always emit a
+    /// fail-safe decision (ask / deny, never allow) on error.
     pub fn is_gatekeeper(self) -> bool {
-        matches!(self, Self::PreToolUse)
+        matches!(self, Self::PreToolUse | Self::PermissionRequest)
     }
 }
 
@@ -264,14 +287,34 @@ mod tests {
         assert_eq!(HookEvent::parse_cli("pre-tool-use"), Ok(HookEvent::PreToolUse));
         assert_eq!(HookEvent::parse_cli("session_start"), Ok(HookEvent::SessionStart));
         assert_eq!(HookEvent::parse_cli(" Stop "), Ok(HookEvent::Stop));
+        assert_eq!(
+            HookEvent::parse_cli("PermissionRequest"),
+            Ok(HookEvent::PermissionRequest)
+        );
+        assert_eq!(
+            HookEvent::parse_cli("user-prompt-submit"),
+            Ok(HookEvent::UserPromptSubmit)
+        );
+        assert_eq!(
+            HookEvent::parse_cli("PostToolUseFailure"),
+            Ok(HookEvent::PostToolUseFailure)
+        );
+        assert_eq!(HookEvent::parse_cli("SubagentStop"), Ok(HookEvent::SubagentStop));
+        assert_eq!(HookEvent::parse_cli("session_end"), Ok(HookEvent::SessionEnd));
         assert!(HookEvent::parse_cli("unknown").is_err());
+        assert!(HookEvent::parse_cli("").is_err());
 
         assert!(HookEvent::PreToolUse.is_gatekeeper());
+        assert!(HookEvent::PermissionRequest.is_gatekeeper());
         for ev in [
             HookEvent::PostToolUse,
+            HookEvent::PostToolUseFailure,
             HookEvent::PreInvocation,
+            HookEvent::UserPromptSubmit,
             HookEvent::SessionStart,
             HookEvent::Stop,
+            HookEvent::SubagentStop,
+            HookEvent::SessionEnd,
         ] {
             assert!(!ev.is_gatekeeper());
         }

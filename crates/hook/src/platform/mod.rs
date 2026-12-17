@@ -6,14 +6,18 @@
 use glowy_protocol::{ApprovalDecision, ApprovalRequest};
 
 #[cfg(windows)]
+mod host_window;
+#[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub use host_window::find_host_window_pid;
 #[cfg(windows)]
 pub use windows::prompt_user_in_console;
 
 #[cfg(not(windows))]
 mod other;
 #[cfg(not(windows))]
-pub use other::prompt_user_in_console;
+pub use other::{find_host_window_pid, prompt_user_in_console};
 
 /// Formats an approval request as plain text for terminal display.
 ///

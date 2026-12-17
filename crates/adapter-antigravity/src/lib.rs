@@ -78,6 +78,18 @@ pub struct PreToolUseOutput {
     pub reason: Option<String>,
 }
 
+/// Returns `true` for the lifecycle events Antigravity exposes in `hooks.json`.
+pub fn supports_event(event: HookEvent) -> bool {
+    matches!(
+        event,
+        HookEvent::PreToolUse
+            | HookEvent::PostToolUse
+            | HookEvent::PreInvocation
+            | HookEvent::SessionStart
+            | HookEvent::Stop
+    )
+}
+
 /// Safe acknowledgement written to `stdout` for non-gatekeeper lifecycle hooks.
 pub fn ack_stdout(event: HookEvent) -> &'static str {
     match event {
@@ -177,6 +189,7 @@ pub fn parse_state_event(raw_json: &str, expected: HookEvent) -> Result<StateEve
             MascotState::Request,
             Some("Waiting for approval".to_string()),
         ),
+        other => return Err(AdapterError::UnexpectedEvent(format!("{other:?}"))),
     };
 
     let window_hint = Some(build_antigravity_window_hint(
@@ -577,6 +590,18 @@ mod tests {
         assert_eq!(ack_stdout(HookEvent::SessionStart), "{}");
         assert_eq!(ack_stdout(HookEvent::PreInvocation), "{}");
         assert_eq!(ack_stdout(HookEvent::PostToolUse), "{}");
+    }
+
+    #[test]
+    fn rejects_claude_only_events() {
+        assert!(supports_event(HookEvent::PreToolUse));
+        assert!(!supports_event(HookEvent::PermissionRequest));
+        assert!(!supports_event(HookEvent::SubagentStop));
+        let raw = r#"{"conversationId":"c1"}"#;
+        assert!(matches!(
+            parse_state_event(raw, HookEvent::SessionEnd),
+            Err(AdapterError::UnexpectedEvent(_))
+        ));
     }
 
     #[test]

@@ -43,6 +43,7 @@ jobs:
           Copy-Item "target\release\glowy-hook.exe" $stage
           Copy-Item "scripts\install-windows.ps1" $stage
           Copy-Item "scripts\uninstall-windows.ps1" $stage
+          Copy-Item "scripts\glowy-claude-hooks.ps1" $stage
           Copy-Item "README.md" $stage
           Copy-Item "LICENSE" $stage
 

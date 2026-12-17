@@ -7,6 +7,7 @@
 
 mod config;
 mod diagnostics;
+mod hook_status;
 mod platform;
 mod queue;
 mod risk;
@@ -75,6 +76,7 @@ struct UserConfigPayload {
     auto_start: bool,
     config_path: String,
     hook_status: HookHealthStatus,
+    claude_hook_status: HookHealthStatus,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -177,6 +179,7 @@ fn build_config_payload(state: &AppState) -> UserConfigPayload {
         auto_start: is_auto_start_enabled(),
         config_path: state.config_path.to_string_lossy().to_string(),
         hook_status: inspect_antigravity_hook_status(),
+        claude_hook_status: hook_status::inspect_claude_code_hook_status(),
     }
 }
 

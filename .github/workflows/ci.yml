@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, "feat/**"]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test-windows:
@@ -20,5 +21,21 @@ jobs:
       - name: Run workspace tests
         run: cargo test --workspace
 
+      - name: Run PowerShell installer helper tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\tests\glowy-claude-hooks.tests.ps1
+
       - name: Build release binaries
         run: cargo build --workspace --release
+
+      - name: Upload portable test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: glowy-windows-x64-${{ github.sha }}
+          retention-days: 14
+          path: |
+            target/release/glowy.exe
+            target/release/glowy-hook.exe
+            scripts/install-windows.ps1
+            scripts/uninstall-windows.ps1
+            scripts/glowy-claude-hooks.ps1

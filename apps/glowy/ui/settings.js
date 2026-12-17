@@ -37,6 +37,13 @@
   const stTimeout = document.getElementById("st-timeout");
   const stConflicts = document.getElementById("st-conflicts");
   const stConfigPath = document.getElementById("st-config-path");
+  const stClaude = {
+    hook: document.getElementById("st-claude-hook"),
+    matcher: document.getElementById("st-claude-matcher"),
+    timeout: document.getElementById("st-claude-timeout"),
+    conflicts: document.getElementById("st-claude-conflicts"),
+    path: document.getElementById("st-claude-path"),
+  };
 
   const optHookDebug = document.getElementById("opt-hook-debug");
   const diagSummary = document.getElementById("diag-summary");
@@ -103,31 +110,43 @@
     currentRules = Array.isArray(cfg.allowlist_rules) ? cfg.allowlist_rules : [];
     renderRules();
 
-    const hs = payload.hookStatus;
-    if (hs) {
-      stHook.className = "kv-val";
-      if (hs.installed && hs.enabled) {
-        stHook.textContent = "Installed & Active";
-        stHook.classList.add("ok");
-      } else if (hs.installed) {
-        stHook.textContent = "Installed (Disabled)";
-        stHook.classList.add("warn");
-      } else {
-        stHook.textContent = "Not installed";
-        stHook.classList.add("warn");
-      }
-      stMatcher.textContent = hs.matcher || "-";
-      stTimeout.textContent = formatTimeout(hs.timeoutSecs);
-      stConflicts.className = "kv-val";
-      if (hs.conflictingHooks && hs.conflictingHooks.length > 0) {
-        stConflicts.textContent = hs.conflictingHooks.join(", ");
-        stConflicts.classList.add("warn");
-      } else {
-        stConflicts.textContent = "None";
-        stConflicts.classList.add("ok");
-      }
-    }
+    renderHookStatus(payload.hookStatus, {
+      hook: stHook,
+      matcher: stMatcher,
+      timeout: stTimeout,
+      conflicts: stConflicts,
+    });
+    renderHookStatus(payload.claudeHookStatus, stClaude);
     stConfigPath.textContent = payload.configPath || "-";
+  }
+
+  // Renders one agent's hook health card. All values go through textContent.
+  function renderHookStatus(hs, els) {
+    if (!hs) return;
+    els.hook.className = "kv-val";
+    if (hs.installed && hs.enabled) {
+      els.hook.textContent = "Installed & Active";
+      els.hook.classList.add("ok");
+    } else if (hs.installed) {
+      els.hook.textContent = "Installed (Disabled)";
+      els.hook.classList.add("warn");
+    } else {
+      els.hook.textContent = "Not installed";
+      els.hook.classList.add("warn");
+    }
+    els.matcher.textContent = hs.matcher || "-";
+    els.timeout.textContent = formatTimeout(hs.timeoutSecs);
+    els.conflicts.className = "kv-val";
+    if (hs.conflictingHooks && hs.conflictingHooks.length > 0) {
+      els.conflicts.textContent = hs.conflictingHooks.join(", ");
+      els.conflicts.classList.add("warn");
+    } else {
+      els.conflicts.textContent = "None";
+      els.conflicts.classList.add("ok");
+    }
+    if (els.path) {
+      els.path.textContent = hs.hooksPath || "-";
+    }
   }
 
   function renderRules() {
