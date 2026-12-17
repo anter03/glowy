@@ -45,7 +45,10 @@ pub fn format_prompt_plain_text(req: &ApprovalRequest) -> String {
         escape_control_chars(&req.command)
     ));
     out.push_str("------------------------------------------------------------\n");
-    out.push_str("[A]pprove   [D]eny   [F]orce ask (Antigravity prompt)\n");
+    out.push_str(&format!(
+        "[A]pprove   [D]eny   [F]orce ask ({} prompt)\n",
+        escape_control_chars(&req.agent.to_string())
+    ));
     out
 }
 
@@ -57,7 +60,7 @@ pub fn parse_console_answer(line: &str) -> Option<ApprovalDecision> {
             reason: "Denied by user via Glowy terminal prompt".to_string(),
         }),
         "f" | "force" | "ask" => Some(ApprovalDecision::FallbackAsk {
-            reason: "Deferred to Antigravity prompt by user".to_string(),
+            reason: "Deferred to the agent's native prompt by user".to_string(),
         }),
         _ => None,
     }

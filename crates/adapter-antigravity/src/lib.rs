@@ -7,6 +7,8 @@
 use glowy_protocol::{
     ActionKind, AgentKind, ApprovalDecision, ApprovalRequest, MascotState, StateEvent, WindowHint,
 };
+/// Re-exported for backward compatibility; the canonical type lives in `glowy-protocol`.
+pub use glowy_protocol::HookEvent;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -76,33 +78,11 @@ pub struct PreToolUseOutput {
     pub reason: Option<String>,
 }
 
-/// Supported Antigravity lifecycle hook events.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HookEvent {
-    PreToolUse,
-    PostToolUse,
-    PreInvocation,
-    SessionStart,
-    Stop,
-}
-
-impl HookEvent {
-    pub fn parse_cli(value: &str) -> Result<Self, String> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "pretooluse" | "pre-tool-use" | "pre_tool_use" => Ok(Self::PreToolUse),
-            "posttooluse" | "post-tool-use" | "post_tool_use" => Ok(Self::PostToolUse),
-            "preinvocation" | "pre-invocation" | "pre_invocation" => Ok(Self::PreInvocation),
-            "sessionstart" | "session-start" | "session_start" => Ok(Self::SessionStart),
-            "stop" => Ok(Self::Stop),
-            other => Err(format!("unsupported hook event: {other}")),
-        }
-    }
-
-    pub fn ack_stdout(self) -> &'static str {
-        match self {
-            Self::Stop => r#"{"decision":"stop"}"#,
-            _ => "{}",
-        }
+/// Safe acknowledgement written to `stdout` for non-gatekeeper lifecycle hooks.
+pub fn ack_stdout(event: HookEvent) -> &'static str {
+    match event {
+        HookEvent::Stop => r#"{"decision":"stop"}"#,
+        _ => "{}",
     }
 }
 
@@ -589,6 +569,14 @@ mod tests {
         let stop_subagent_bg = r#"{"conversationId":"sub-1","rootConversationId":"c1","hookEventName":"Stop","terminationReason":"NO_TOOL_CALL","fullyIdle":false}"#;
         let ev = parse_state_event(stop_subagent_bg, HookEvent::Stop).unwrap();
         assert_eq!(ev.state, MascotState::Working);
+    }
+
+    #[test]
+    fn lifecycle_acks_match_antigravity_contract() {
+        assert_eq!(ack_stdout(HookEvent::Stop), r#"{"decision":"stop"}"#);
+        assert_eq!(ack_stdout(HookEvent::SessionStart), "{}");
+        assert_eq!(ack_stdout(HookEvent::PreInvocation), "{}");
+        assert_eq!(ack_stdout(HookEvent::PostToolUse), "{}");
     }
 
     #[test]

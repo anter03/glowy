@@ -122,6 +122,16 @@ This document records the key architectural, security, and product decisions for
 - **Shell-safety invariants**: Allowlist rules NEVER auto-approve non-shell tools, `BypassSandbox: true` requests, or any command containing shell chaining, piping, redirection, subshells, or newlines (`&&`, `||`, `;`, `|`, `>`, `<`, `$(`, backticks, `\r`, `\n`). Auto-approved commands record a `Rule` (`auto_rule`) badge in the Control Center's in-memory `Recent` list.
 - **Reliable Mascot Drag**: Replaced Tauri's `WM_NCLBUTTONDOWN`-based `start_dragging()` (which could lose mouse capture under WebView2) with `setPointerCapture` in `apps/glowy/ui/mascot.js` paired with Win32 `GetCursorPos` (`cursor_screen_pos()` in `platform/windows.rs`) and `set_position` (`begin_mascot_drag` / `move_mascot_drag` / `end_mascot_drag`), working reliably across all WebView2 versions and DPI scales.
 
+## ADR-020: Agent-Neutral Hook Engine & Claude Code Adapter Plan (Milestone 15a)
+- **Context**: Glowy must support Claude Code next to Antigravity. Claude Code hooks live in `~/.claude/settings.json` (`"hooks"` keyed by event name with matcher groups and no named groups), use snake_case stdin (`session_id`, `cwd`, `tool_name`, `tool_input`, `tool_use_id`), and expect `{"hookSpecificOutput":{...}}` on stdout. A failed or timed-out Claude Code `PreToolUse` hook falls back to the normal permission flow rather than silent execution. Claude Code also offers `PermissionRequest`, which fires only when Claude Code would show its own permission dialog.
+- **Decision (M15a, no behavior change for Antigravity)**:
+  1. Moved `HookEvent` from `crates/adapter-antigravity` into `crates/protocol` as the agent-neutral lifecycle event set, with `HookEvent::is_gatekeeper()` identifying the single blocking approval event. `adapter-antigravity` re-exports it for compatibility and exposes `ack_stdout(event)` as a free function.
+  2. Added `crates/hook/src/adapter.rs`: `AdapterKind` owns every agent-specific call (`parse_cli`, `parse_approval_request`, `parse_state_event`, `format_decision`, `ack_stdout`). The fail-safe engine (`lib.rs`, `main.rs`) no longer calls adapter crates directly. Adding an agent requires one adapter crate plus one match arm per method.
+  3. `main.rs` sniffs `--agent` from raw `args_os` (lossy, non-panicking) before `catch_unwind`, so panic and invalid-argument fallbacks are serialized in the calling agent's format instead of always Antigravity's.
+  4. Added `AgentKind::ClaudeCode` (display name `Claude Code`) to `crates/protocol`. No adapter produces it yet.
+  5. Neutralized the console-prompt wording (`[F]orce ask ({Agent} prompt)`).
+- **Next (M15b, chosen direction)**: `crates/adapter-claude-code` will gate approvals on Claude Code's `PermissionRequest` event. Glowy then appears only when Claude Code would prompt, which respects Claude Code's own allow/deny rules and avoids double prompts, and an unreachable Glowy falls back to Claude Code's native dialog. The adapter will map `SessionStart`/`UserPromptSubmit`/`PostToolUse`/`Stop`/`SubagentStop`/`SessionEnd` to mascot states and must never emit `{"decision":"block"}` on `Stop`. Exact payloads, including any sandbox-bypass field, will be captured live via `hook-debug.jsonl` before the parser is finalized.
+
 
 
 
