@@ -2,6 +2,8 @@
 //!
 //! All agent-specific formats (e.g., Antigravity hooks.json payloads) must be
 //! translated into these types inside dedicated adapter crates.
+//!
+//! `AgentKind::ClaudeCode` is reserved for the upcoming Claude Code adapter.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -11,6 +13,7 @@ use std::fmt;
 #[serde(rename_all = "snake_case")]
 pub enum AgentKind {
     Antigravity,
+    ClaudeCode,
     Custom(String),
 }
 
@@ -18,8 +21,43 @@ impl fmt::Display for AgentKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Antigravity => write!(f, "Antigravity"),
+            Self::ClaudeCode => write!(f, "Claude Code"),
             Self::Custom(name) => write!(f, "{name}"),
         }
+    }
+}
+
+/// Agent-neutral lifecycle hook events understood by the `glowy-hook` engine.
+///
+/// Adapters map their agent's native event names onto this set. Exactly one
+/// event (`PreToolUse`) is the blocking gatekeeper; every other event is a
+/// non-blocking mascot state update that must never slow the agent down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HookEvent {
+    PreToolUse,
+    PostToolUse,
+    PreInvocation,
+    SessionStart,
+    Stop,
+}
+
+impl HookEvent {
+    /// Parses a `--event` CLI value (case-insensitive, accepts kebab/snake case).
+    pub fn parse_cli(value: &str) -> Result<Self, String> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "pretooluse" | "pre-tool-use" | "pre_tool_use" => Ok(Self::PreToolUse),
+            "posttooluse" | "post-tool-use" | "post_tool_use" => Ok(Self::PostToolUse),
+            "preinvocation" | "pre-invocation" | "pre_invocation" => Ok(Self::PreInvocation),
+            "sessionstart" | "session-start" | "session_start" => Ok(Self::SessionStart),
+            "stop" => Ok(Self::Stop),
+            other => Err(format!("unsupported hook event: {other}")),
+        }
+    }
+
+    /// Returns `true` for the blocking approval event that must always emit a
+    /// fail-safe decision (`force_ask` / `deny`, never `allow`) on error.
+    pub fn is_gatekeeper(self) -> bool {
+        matches!(self, Self::PreToolUse)
     }
 }
 
@@ -218,6 +256,32 @@ mod tests {
         assert_ne!(base.session_grant_key(), diff_dir.session_grant_key());
         assert_ne!(base.session_grant_key(), diff_session.session_grant_key());
         assert_ne!(base.session_grant_key(), diff_sandbox.session_grant_key());
+    }
+
+    #[test]
+    fn hook_event_cli_parsing_and_gatekeeper_role() {
+        assert_eq!(HookEvent::parse_cli("PreToolUse"), Ok(HookEvent::PreToolUse));
+        assert_eq!(HookEvent::parse_cli("pre-tool-use"), Ok(HookEvent::PreToolUse));
+        assert_eq!(HookEvent::parse_cli("session_start"), Ok(HookEvent::SessionStart));
+        assert_eq!(HookEvent::parse_cli(" Stop "), Ok(HookEvent::Stop));
+        assert!(HookEvent::parse_cli("unknown").is_err());
+
+        assert!(HookEvent::PreToolUse.is_gatekeeper());
+        for ev in [
+            HookEvent::PostToolUse,
+            HookEvent::PreInvocation,
+            HookEvent::SessionStart,
+            HookEvent::Stop,
+        ] {
+            assert!(!ev.is_gatekeeper());
+        }
+    }
+
+    #[test]
+    fn agent_kind_display_names() {
+        assert_eq!(AgentKind::Antigravity.to_string(), "Antigravity");
+        assert_eq!(AgentKind::ClaudeCode.to_string(), "Claude Code");
+        assert_eq!(AgentKind::Custom("Foo".to_string()).to_string(), "Foo");
     }
 
     #[test]

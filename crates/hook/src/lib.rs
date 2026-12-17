@@ -1,11 +1,10 @@
 //! Core fail-safe execution engine for `glowy-hook`.
 
+pub mod adapter;
 pub mod platform;
 
-use glowy_adapter_antigravity::{
-    parse_pre_tool_use, parse_state_event, serialize_pre_tool_use_decision, HookEvent,
-};
-use glowy_protocol::{ApprovalDecision, ApprovalRequest, FallbackMode};
+pub use adapter::AdapterKind;
+use glowy_protocol::{ApprovalDecision, ApprovalRequest, FallbackMode, HookEvent};
 use serde::Serialize;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
@@ -18,12 +17,6 @@ const MAX_STDIN_BYTES: u64 = 1024 * 1024;
 
 /// Maximum raw stdin characters stored in a single debug log entry (16 KiB).
 const MAX_LOG_STDIN_BYTES: usize = 16 * 1024;
-
-/// Supported agent adapters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AdapterKind {
-    Antigravity,
-}
 
 /// How the hook obtains a decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,10 +169,7 @@ where
                 let value = iter
                     .next()
                     .ok_or_else(|| "missing value for --agent".to_string())?;
-                match value.as_ref().to_ascii_lowercase().as_str() {
-                    "antigravity" => cfg.adapter = AdapterKind::Antigravity,
-                    other => return Err(format!("unsupported agent adapter: {other}")),
-                }
+                cfg.adapter = AdapterKind::parse_cli(value.as_ref())?;
             }
             "--event" => {
                 let value = iter
@@ -276,8 +266,8 @@ pub fn handle_state_hook(raw_stdin: &str, cfg: &HookConfig) -> String {
 
 /// Same as `handle_state_hook`, also returning a diagnostic outcome summary.
 pub fn handle_state_hook_with_trace(raw_stdin: &str, cfg: &HookConfig) -> (String, String) {
-    let ack = cfg.event.ack_stdout().to_string();
-    let event = match parse_state_event(raw_stdin, cfg.event) {
+    let ack = cfg.adapter.ack_stdout(cfg.event).to_string();
+    let event = match cfg.adapter.parse_state_event(raw_stdin, cfg.event) {
         Ok(ev) => ev,
         Err(err) => {
             return (ack, format!("state_parse_err: {err}"));
@@ -328,14 +318,12 @@ pub fn handle_payload(raw_stdin: &str, cfg: &HookConfig) -> ApprovalDecision {
 
 /// Same as `handle_payload`, also returning a diagnostic outcome summary.
 pub fn handle_payload_with_trace(raw_stdin: &str, cfg: &HookConfig) -> (ApprovalDecision, String) {
-    let request = match cfg.adapter {
-        AdapterKind::Antigravity => match parse_pre_tool_use(raw_stdin) {
-            Ok(req) => req,
-            Err(err) => {
-                let msg = format!("Glowy rejected invalid hook payload: {err}");
-                return (cfg.fallback.to_decision(msg.clone()), format!("parse_err: {err}"));
-            }
-        },
+    let request = match cfg.adapter.parse_approval_request(raw_stdin) {
+        Ok(req) => req,
+        Err(err) => {
+            let msg = format!("Glowy rejected invalid hook payload: {err}");
+            return (cfg.fallback.to_decision(msg), format!("parse_err: {err}"));
+        }
     };
 
     let meta = format!("tool={},session={}", request.tool_name, request.session_id);
@@ -346,9 +334,7 @@ pub fn handle_payload_with_trace(raw_stdin: &str, cfg: &HookConfig) -> (Approval
 
 /// Serializes the decision for the configured agent adapter.
 pub fn format_output(decision: &ApprovalDecision, adapter: AdapterKind) -> String {
-    match adapter {
-        AdapterKind::Antigravity => serialize_pre_tool_use_decision(decision),
-    }
+    adapter.format_decision(decision)
 }
 
 fn request_decision_with_timeout(request: ApprovalRequest, cfg: &HookConfig) -> ApprovalDecision {

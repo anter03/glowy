@@ -1,7 +1,7 @@
 # Glowy — Development Progress
 
 ## Current Milestone
-**Milestone 13 — Opt-In Command Allowlist (`Settings → Rules`) & Reliable Mascot Drag (ADR-019)** — *Completed*
+**Milestone 15a — Agent-Neutral Hook Engine (ADR-020)** — *Implemented, awaiting `cargo test --workspace` verification and user approval*
 *(See `docs/roadmap.md` for upcoming Milestones 14–15.)*
 
 ## Environment Check
@@ -43,6 +43,7 @@
 - [x] **Milestone 11**: Native Windows System Tray icon (`TrayIconBuilder`) with 1-click *Show/Hide Mascot* for screen sharing, Control Center, Settings, Mute, Reset position, and Quit
 - [x] **Milestone 12**: Integrated Hook Diagnostics in Settings → Status (`hook-debug.enabled` toggle, latest 15 `hook-debug.jsonl` entries via `textContent`, Clear log), agent-neutral `BypassSandbox` host-confirmation notices in approval card + `Working` tooltip, opt-in `delegate_outside_sandbox` handoff toggle (`Open {Agent}` → `force_ask` + window focus), and agent-neutral `WindowHint` + Win32 `Open {Agent}` focus (1-click on `Done`, Control Center button, context menu & tray)
 - [x] **Milestone 13**: Opt-in Command Allowlist (`Settings → Rules`) with 1-click recommended presets (`git status/diff/log`, `cargo test/check/clippy`, `Get-Date`), strict anti-chaining & anti-`BypassSandbox` safety guards, `Rule` badge in Recent history, and reliable `setPointerCapture` + `GetCursorPos` mascot dragging
+- [ ] **Milestone 15a**: Agent-neutral hook engine. `HookEvent` moved to `crates/protocol` (with `is_gatekeeper()`), `AdapterKind` dispatch in `crates/hook/src/adapter.rs`, `--agent` sniffing for panic and argument-error fallbacks, `AgentKind::ClaudeCode`, and neutral console-prompt wording. No behavior change for Antigravity. *(Written on a machine without Rust; needs a local `cargo test --workspace` run.)*
 
 ## Deferred
 - Live command logs
